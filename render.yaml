@@ -12,7 +12,7 @@ services:
       - key: PORT
         value: 10000
       - key: DATABASE_URL
-        value: postgresql://postgres.gviwbmscfmovexwwkquj:CollectFlow_2026_SecureDb%21@aws-1-ap-south-1.pooler.supabase.com:5432/postgres
+        sync: false # set the value in the Render dashboard; never commit it
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
