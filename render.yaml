@@ -22,11 +22,21 @@ services:
       - key: OTP_PEPPER
         generateValue: true
       - key: SMS_PROVIDER
-        value: msg91
-      - key: MSG91_AUTH_KEY
-        sync: false # set in the Render dashboard
-      - key: MSG91_OTP_TEMPLATE_ID
-        sync: false # set in the Render dashboard
+        value: infobip
+      - key: INFOBIP_BASE_URL
+        sync: false # e.g. xxxxx.api.infobip.com (your account's base URL)
+      - key: INFOBIP_API_KEY
+        sync: false # secret: set in the Render dashboard only
+      - key: INFOBIP_SENDER
+        sync: false # your DLT-approved 6-letter sender ID (header)
+      - key: INFOBIP_DLT_ENTITY_ID
+        sync: false # DLT Principal Entity ID
+      - key: INFOBIP_DLT_TEMPLATE_ID
+        sync: false # DLT Content Template ID of the OTP message
+      - key: INFOBIP_OTP_TEXT
+        sync: false # exact DLT template text, with {otp} and {minutes}
+      - key: SUPER_ADMIN_PHONE
+        sync: false # your own 10-digit mobile number
       - key: TRUST_PROXY_HOPS
         value: 1
       - key: CASHFREE_ENVIRONMENT

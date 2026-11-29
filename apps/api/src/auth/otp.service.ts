@@ -7,6 +7,8 @@ import axios from 'axios';
  * Generates, hashes and delivers login OTPs.
  *
  * SMS_PROVIDER:
+ *   - "infobip" → sends through Infobip (needs INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER,
+ *                 and for India the DLT ids INFOBIP_DLT_ENTITY_ID + INFOBIP_DLT_TEMPLATE_ID)
  *   - "msg91"   → sends through MSG91 (needs MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID)
  *   - "console" → prints the OTP to the server log; refused when NODE_ENV=production
  */
@@ -41,8 +43,9 @@ export class OtpService {
     return !this.isProduction && this.provider === 'console';
   }
 
-  private get provider(): 'msg91' | 'console' | 'none' {
+  private get provider(): 'infobip' | 'msg91' | 'console' | 'none' {
     const p = (this.cfg.get<string>('SMS_PROVIDER') || '').toLowerCase();
+    if (p === 'infobip') return 'infobip';
     if (p === 'msg91') return 'msg91';
     if (p === 'console' || (!p && !this.isProduction)) return 'console';
     return 'none';
@@ -59,6 +62,60 @@ export class OtpService {
       this.logger.error('MSG91_AUTH_KEY or MSG91_OTP_TEMPLATE_ID is missing.');
       throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
     }
+    if (p === 'infobip') {
+      const missing = ['INFOBIP_BASE_URL', 'INFOBIP_API_KEY', 'INFOBIP_SENDER'].filter((k) => !this.cfg.get(k));
+      if (missing.length) {
+        this.logger.error(`Infobip settings missing: ${missing.join(', ')}`);
+        throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
+      }
+    }
+  }
+
+  /** SMS text. In India it must match the DLT-approved template word for word. */
+  private otpText(otp: string) {
+    const minutes = this.cfg.get<number>('OTP_EXPIRES_MINUTES', 10);
+    const template =
+      this.cfg.get<string>('INFOBIP_OTP_TEXT') ||
+      '{otp} is your CollectFlow login OTP. It is valid for {minutes} minutes. Do not share it with anyone.';
+    return template.replace('{otp}', otp).replace('{minutes}', String(minutes));
+  }
+
+  /** Infobip SMS API: POST {base}/sms/2/text/advanced with "Authorization: App <key>". */
+  private async sendViaInfobip(phone: string, otp: string) {
+    const base = this.cfg.get<string>('INFOBIP_BASE_URL')!.replace(/\/+$/, '').replace(/^(?!https?:\/\/)/, 'https://');
+    const entityId = this.cfg.get<string>('INFOBIP_DLT_ENTITY_ID');
+    const templateId = this.cfg.get<string>('INFOBIP_DLT_TEMPLATE_ID');
+    const message: Record<string, unknown> = {
+      destinations: [{ to: `91${phone}` }],
+      from: this.cfg.get<string>('INFOBIP_SENDER'),
+      text: this.otpText(otp),
+      ...(entityId && templateId
+        ? { regional: { indiaDlt: { principalEntityId: entityId, contentTemplateId: templateId } } }
+        : {}),
+    };
+    try {
+      const r = await axios.post(
+        `${base}/sms/2/text/advanced`,
+        { messages: [message] },
+        {
+          headers: {
+            Authorization: `App ${this.cfg.get<string>('INFOBIP_API_KEY')}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          timeout: 10_000,
+        },
+      );
+      const status = r.data?.messages?.[0]?.status;
+      // Infobip groups: 1 PENDING, 3 DELIVERED are fine; 2 UNDELIVERABLE, 4 EXPIRED, 5 REJECTED are not.
+      if (status && ![1, 3].includes(Number(status.groupId))) {
+        throw new Error(`${status.groupName}: ${status.description}`);
+      }
+    } catch (e: any) {
+      const detail = e?.response?.data?.requestError?.serviceException?.text || e?.message;
+      this.logger.error(`Infobip send failed: ${detail}`);
+      throw new ServiceUnavailableException('Could not send the OTP. Please try again in a minute.');
+    }
   }
 
   async sendOtp(phone: string, otp: string): Promise<void> {
@@ -67,6 +124,7 @@ export class OtpService {
       this.logger.log(`[DEV OTP] ${phone} → ${otp}`);
       return;
     }
+    if (this.provider === 'infobip') return this.sendViaInfobip(phone, otp);
     // MSG91 OTP API v5 — check the parameters against your MSG91 account docs.
     try {
       const r = await axios.post(
