@@ -4,19 +4,13 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Home, Users, CalendarClock, Receipt, BarChart3, Settings, LogOut,
+  Home, Users, CalendarClock, Receipt, BarChart3, Settings, LogOut, Bell, BellRing,
   Plus, IndianRupee, UserPlus, CalendarPlus, CheckCircle2, MoreHorizontal, X,
 } from 'lucide-react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { GlobalSheets } from '@/components/sheets';
 import { cn } from '@/lib/utils';
 
-const MAIN_NAV = [
-  { label: 'Home', href: '/dashboard', icon: Home },
-  { label: 'Customers', href: '/dashboard/customers', icon: Users },
-  { label: 'Plans', href: '/dashboard/plans', icon: CalendarClock },
-  { label: 'Payments', href: '/dashboard/payments', icon: Receipt },
-];
 const EXTRA_NAV = [
   { label: 'Reports', href: '/dashboard/reports', icon: BarChart3 },
   { label: 'Settings', href: '/dashboard/settings', icon: Settings },
@@ -33,10 +27,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { openSheet, toast, showToast } = useStore();
+  const { openSheet, toast, showToast, cfg, settings, openDues, statusOf, alerts } = useStore();
   const [user, setUser] = useState<any>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [seenAt, setSeenAt] = useState('');
+
+  useEffect(() => {
+    setSeenAt(localStorage.getItem('collectflow_alerts_seen') ?? '');
+  }, []);
+  const unread = alerts.filter((a) => a.at > seenAt && a.tone !== 'emerald').length;
+  const openBell = () => {
+    setBellOpen(!bellOpen);
+    const t = new Date().toISOString();
+    localStorage.setItem('collectflow_alerts_seen', t);
+    setSeenAt(t);
+  };
+
+  const followUps = openDues().filter((d) => statusOf(d) === 'OVERDUE' || statusOf(d) === 'BOUNCED').length;
+  const MAIN_NAV = [
+    { label: 'Home', href: '/dashboard', icon: Home },
+    { label: 'Follow-ups', href: '/dashboard/overdue', icon: BellRing, badge: followUps },
+    { label: cfg.customers, href: '/dashboard/customers', icon: Users },
+    { label: 'Plans', href: '/dashboard/plans', icon: CalendarClock },
+    { label: 'Payments', href: '/dashboard/payments', icon: Receipt },
+  ];
 
   useEffect(() => {
     const stored = localStorage.getItem('collectflow_user');
@@ -46,6 +62,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMoreOpen(false);
     setNewMenuOpen(false);
+    setBellOpen(false);
   }, [pathname]);
 
   const signOut = () => {
@@ -55,18 +72,18 @@ function Shell({ children }: { children: React.ReactNode }) {
   };
 
   const isActive = (href: string) => (href === '/dashboard' ? pathname === href : pathname.startsWith(href));
-  const businessName = user?.business?.name || 'My Business';
+  const businessName = settings.businessName || user?.business?.name || 'My Business';
 
   const quickActions = [
-    { label: 'Collect payment', desc: 'Record cash, UPI or bank payment', icon: IndianRupee, onClick: () => openSheet({ type: 'collect' }) },
-    { label: 'Add customer', desc: 'Just a name and mobile number', icon: UserPlus, onClick: () => openSheet({ type: 'customer' }) },
-    { label: 'New payment plan', desc: 'Monthly fee, EMI, membership…', icon: CalendarPlus, onClick: () => openSheet({ type: 'plan' }) },
+    { label: 'Record payment', desc: 'Cash, UPI, bank transfer or cheque', icon: IndianRupee, onClick: () => openSheet({ type: 'collect' }) },
+    { label: `Add ${cfg.customer.toLowerCase()}`, desc: 'Just a name and mobile number', icon: UserPlus, onClick: () => openSheet({ type: 'customer' }) },
+    { label: 'New payment plan', desc: `${cfg.presets.slice(0, 3).join(', ')}…`, icon: CalendarPlus, onClick: () => openSheet({ type: 'plan' }) },
   ];
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* ─── Desktop sidebar ─── */}
-      <aside className="hidden lg:flex lg:flex-col w-60 bg-white border-r border-slate-200 sticky top-0 h-screen">
+      <aside className="hidden lg:flex lg:flex-col w-60 bg-white border-r border-slate-200 sticky top-0 h-screen print:!hidden">
         <div className="h-16 flex items-center px-5 gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-brand-600 flex items-center justify-center text-white font-bold text-sm">CF</div>
           <div className="min-w-0">
@@ -85,7 +102,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 px-3 space-y-1">
-          {[...MAIN_NAV, ...EXTRA_NAV].map(({ label, href, icon: Icon }, i) => (
+          {[...MAIN_NAV, ...EXTRA_NAV].map(({ label, href, icon: Icon, ...rest }, i) => (
             <React.Fragment key={href}>
               {i === MAIN_NAV.length && <div className="h-px bg-slate-100 my-3 mx-2" />}
               <Link
@@ -97,6 +114,9 @@ function Shell({ children }: { children: React.ReactNode }) {
               >
                 <Icon className="w-5 h-5 flex-shrink-0" />
                 {label}
+                {'badge' in rest && !!rest.badge && (
+                  <span className="ml-auto text-[11px] font-bold text-white bg-rose-500 rounded-full px-1.5 min-w-[1.25rem] text-center">{rest.badge as number}</span>
+                )}
               </Link>
             </React.Fragment>
           ))}
@@ -115,7 +135,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       {/* ─── Main ─── */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 lg:h-16 bg-white/90 backdrop-blur border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30">
+        <header className="h-14 lg:h-16 bg-white/90 backdrop-blur border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2 lg:hidden">
             <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center text-white font-bold text-xs">CF</div>
             <span className="text-sm font-bold text-slate-900 truncate max-w-[50vw]">{businessName}</span>
@@ -124,7 +144,34 @@ function Shell({ children }: { children: React.ReactNode }) {
             {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
           </div>
 
-          <div className="relative">
+          <div className="relative flex items-center gap-2">
+            <button onClick={openBell} aria-label="Alerts" className="relative p-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
+              <Bell className="w-5 h-5" />
+              {unread > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 text-[10px] font-bold text-white bg-rose-500 rounded-full px-1.5 min-w-[1.1rem] text-center">{unread}</span>
+              )}
+            </button>
+            {bellOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setBellOpen(false)} />
+                <div className="absolute right-0 top-full mt-2 w-[min(22rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-2 z-50">
+                  <div className="px-3 py-2 text-sm font-bold text-slate-900">Alerts (last 3 days)</div>
+                  {alerts.length === 0 && <p className="px-3 pb-3 text-sm text-slate-500">No alerts.</p>}
+                  {alerts.slice(0, 25).map((a) => (
+                    <Link key={a.id} href={`/dashboard/customers/${a.customerId}`} className="flex gap-2.5 p-3 rounded-xl hover:bg-slate-50">
+                      <span className={cn('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', { rose: 'bg-rose-500', amber: 'bg-amber-500', emerald: 'bg-emerald-500', slate: 'bg-slate-400' }[a.tone])} />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900">{a.title}</span>
+                        <span className="block text-xs text-slate-500">{a.text}</span>
+                        <span className="block text-[11px] text-slate-400 mt-0.5">
+                          {new Date(a.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                        </span>
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </>
+            )}
             <button
               onClick={() => setNewMenuOpen(!newMenuOpen)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-800"
@@ -134,7 +181,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             {newMenuOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setNewMenuOpen(false)} />
-                <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl border border-slate-200 shadow-xl p-2 z-50">
+                <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl border border-slate-200 shadow-xl p-2 z-50">
                   {quickActions.map(({ label, desc, icon: Icon, onClick }) => (
                     <button
                       key={label}
@@ -163,9 +210,9 @@ function Shell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* ─── Mobile bottom tab bar ─── */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)]">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden">
         <div className="grid grid-cols-5 items-end h-16">
-          {MAIN_NAV.slice(0, 2).map((item) => (
+          {[MAIN_NAV[0], MAIN_NAV[2]].map((item) => (
             <TabLink key={item.href} {...item} active={isActive(item.href)} />
           ))}
           <div className="flex justify-center">
@@ -177,9 +224,8 @@ function Shell({ children }: { children: React.ReactNode }) {
               <IndianRupee className="w-6 h-6" />
             </button>
           </div>
-          {MAIN_NAV.slice(2, 3).map((item) => (
-            <TabLink key={item.href} {...item} active={isActive(item.href)} />
-          ))}
+          <TabLink {...MAIN_NAV[1]} label="Follow-ups" active={isActive(MAIN_NAV[1].href)} />
+
           <button onClick={() => setMoreOpen(true)} className={cn('flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', moreOpen ? 'text-brand-700' : 'text-slate-500')}>
             <MoreHorizontal className="w-6 h-6" /> More
           </button>
@@ -194,7 +240,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               <span className="text-base font-bold text-slate-900">More</span>
               <button onClick={() => setMoreOpen(false)} className="p-2 text-slate-400"><X className="w-5 h-5" /></button>
             </div>
-            {[MAIN_NAV[3], ...EXTRA_NAV].map(({ label, href, icon: Icon }) => (
+            {[MAIN_NAV[3], MAIN_NAV[4], ...EXTRA_NAV].map(({ label, href, icon: Icon }) => (
               <Link key={href} href={href} className="flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-slate-700 hover:bg-slate-50">
                 <Icon className="w-5 h-5 text-slate-500" /> {label}
               </Link>
@@ -224,9 +270,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function TabLink({ label, href, icon: Icon, active }: { label: string; href: string; icon: any; active: boolean }) {
+function TabLink({ label, href, icon: Icon, active, badge }: { label: string; href: string; icon: any; active: boolean; badge?: number }) {
   return (
-    <Link href={href} className={cn('flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', active ? 'text-brand-700' : 'text-slate-500')}>
+    <Link href={href} className={cn('relative flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', active ? 'text-brand-700' : 'text-slate-500')}>
+      {!!badge && <span className="absolute top-1.5 left-1/2 ml-2 text-[10px] font-bold text-white bg-rose-500 rounded-full px-1.5">{badge}</span>}
       <Icon className="w-6 h-6" />
       {label}
     </Link>

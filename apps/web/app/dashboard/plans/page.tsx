@@ -1,22 +1,35 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CalendarClock, Pause, Play, Plus, Zap } from 'lucide-react';
-import { useStore, nextDue, daysUntil, dueLabel, FREQ_LABEL } from '@/lib/store';
+import Link from 'next/link';
+import { CalendarClock, Lock, Pause, Play, Plus, Zap } from 'lucide-react';
+import { useStore, FREQ_LABEL, Plan, dueLabel } from '@/lib/store';
 import { formatCurrency } from '@/lib/utils';
 import { Card, EmptyState, PageHeader, Pills } from '@/components/ui';
 
 type Filter = 'ACTIVE' | 'PAUSED' | 'DONE';
 
+const MANDATE_LABEL = {
+  ACTIVE: { text: 'AutoPay on', cls: 'text-emerald-700' },
+  PENDING: { text: 'Waiting for approval', cls: 'text-slate-500' },
+  PAUSED: { text: 'AutoPay paused by customer', cls: 'text-amber-700' },
+  REVOKED: { text: 'AutoPay cancelled', cls: 'text-rose-600' },
+};
+
 export default function PlansPage() {
-  const { plans, customerById, openSheet, togglePlan, showToast } = useStore();
+  const { plans, dues, customerById, openSheet, togglePlan, showToast, statusOf, cfg, now } = useStore();
   const [filter, setFilter] = useState<Filter>('ACTIVE');
 
-  const isDone = (p: (typeof plans)[number]) => p.paidCount >= p.count;
-  const shown = plans.filter((p) =>
-    filter === 'DONE' ? isDone(p) : !isDone(p) && p.status === filter,
-  );
-  const count = (f: Filter) => plans.filter((p) => (f === 'DONE' ? isDone(p) : !isDone(p) && p.status === f)).length;
+  const info = (p: Plan) => {
+    const own = dues.filter((d) => d.planId === p.id).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    const paid = own.filter((d) => statusOf(d) === 'PAID').length;
+    const next = own.find((d) => statusOf(d) !== 'PAID');
+    const done = p.count !== null && paid >= p.count;
+    return { paid, next, done };
+  };
+  const bucket = (p: Plan): Filter => (info(p).done ? 'DONE' : p.status);
+  const shown = plans.filter((p) => bucket(p) === filter);
+  const count = (f: Filter) => plans.filter((p) => bucket(p) === f).length;
 
   return (
     <div className="space-y-5">
@@ -59,15 +72,18 @@ export default function PlansPage() {
         <div className="grid md:grid-cols-2 gap-4">
           {shown.map((plan) => {
             const c = customerById(plan.customerId);
-            const due = nextDue(plan);
-            const late = !!due && daysUntil(due) < 0;
-            const pct = Math.round((plan.paidCount / plan.count) * 100);
-            const done = isDone(plan);
+            const { paid, next, done } = info(plan);
+            const st = next ? statusOf(next) : null;
+            const late = st === 'OVERDUE' || st === 'BOUNCED';
+            const pct = plan.count ? Math.round((paid / plan.count) * 100) : 0;
+            const m = plan.mandate ? MANDATE_LABEL[plan.mandate.status] : null;
             return (
               <Card key={plan.id} className="p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-base font-bold text-slate-900 truncate">{c?.name ?? 'Unknown'}</div>
+                    <Link href={`/dashboard/customers/${plan.customerId}`} className="text-base font-bold text-slate-900 truncate hover:underline block">
+                      {c?.name ?? 'Unknown'}
+                    </Link>
                     <div className="text-sm text-slate-500">{plan.name}</div>
                   </div>
                   <div className="text-right">
@@ -79,44 +95,45 @@ export default function PlansPage() {
                 <div>
                   <div className="flex justify-between text-sm mb-1.5">
                     <span className="font-semibold text-slate-700">
-                      {plan.paidCount} of {plan.count} paid
+                      {plan.count === null ? `${paid} ${cfg.dueLower}s paid · runs until stopped` : `${paid} of ${plan.count} paid`}
                     </span>
                     <span className={`font-medium ${done ? 'text-emerald-600' : late ? 'text-rose-600' : 'text-slate-500'}`}>
-                      {plan.status === 'PAUSED' && !done ? 'Paused' : dueLabel(due)}
+                      {done ? 'Completed' : plan.status === 'PAUSED' ? 'Paused' : next && st ? dueLabel(next, st, now) : ''}
                     </span>
                   </div>
-                  <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                    <div className={`h-full rounded-full ${done ? 'bg-emerald-500' : 'bg-brand-500'}`} style={{ width: `${pct}%` }} />
-                  </div>
+                  {plan.count !== null && (
+                    <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                      <div className={`h-full rounded-full ${done ? 'bg-emerald-500' : 'bg-brand-500'}`} style={{ width: `${pct}%` }} />
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
-                  <span className={`inline-flex items-center gap-1 text-xs font-semibold mr-auto whitespace-nowrap ${plan.autopay ? 'text-emerald-700' : 'text-slate-500'}`}>
+                  <span className={`inline-flex items-center gap-1 text-xs font-semibold mr-auto ${m ? m.cls : 'text-slate-500'}`}>
                     <Zap className="w-3.5 h-3.5" />
-                    {plan.autopay ? 'AutoPay on' : 'Manual'}
+                    {m ? m.text : 'Manual'}
+                    {plan.mandate?.locked && <Lock className="w-3 h-3" aria-label="Locked mandate" />}
                   </span>
                   {!done && (
                     <>
                       <button
                         onClick={() => {
                           togglePlan(plan.id);
-                          showToast(plan.status === 'ACTIVE' ? 'Plan paused.' : 'Plan resumed.');
+                          showToast(plan.status === 'ACTIVE' ? 'Plan paused. No AutoPay debits until you resume.' : 'Plan resumed.');
                         }}
-                        title={plan.status === 'ACTIVE' ? 'Pause' : 'Resume'}
+                        title={plan.status === 'ACTIVE' ? 'Pause plan' : 'Resume plan'}
                         className="p-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
                       >
                         {plan.status === 'ACTIVE' ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                       </button>
-                      {plan.autopay && (
-                        <button
-                          onClick={() => showToast(`AutoPay link sent again to ${c?.name}.`)}
-                          className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                        >
-                          Resend link
-                        </button>
-                      )}
+                      <Link
+                        href={`/dashboard/customers/${plan.customerId}`}
+                        className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                      >
+                        Statement
+                      </Link>
                       <button
-                        onClick={() => openSheet({ type: 'collect', customerId: plan.customerId, planId: plan.id })}
+                        onClick={() => openSheet({ type: 'collect', customerId: plan.customerId, dueId: next?.id })}
                         className="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
                       >
                         Collect

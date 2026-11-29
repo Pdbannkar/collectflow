@@ -22,6 +22,15 @@ export interface MandateInput {
   description?: string;
   redirectUrl: string;
   notifyUrl: string;
+  /** Lending / EMI mandates (MCC 7322) that the customer cannot pause or revoke from their UPI app. */
+  irrevocable?: boolean;
+}
+
+export interface PreDebitNotificationInput {
+  mandateId: string;
+  amount: number; // in paise
+  debitDate: string; // yyyy-mm-dd, must be at least 24h after the notice
+  invoiceId: string;
 }
 
 export interface MandateOutput {
@@ -85,6 +94,7 @@ export interface PaymentProvider {
   createMandate(input: MandateInput): Promise<MandateOutput>;
   getMandateStatus(mandateId: string): Promise<MandateOutput>;
   cancelMandate(mandateId: string): Promise<{ success: boolean }>;
+  sendPreDebitNotification(input: PreDebitNotificationInput): Promise<{ success: boolean }>;
   createPayment(input: PaymentInput): Promise<PaymentOutput>;
   collectRecurringPayment(input: PaymentInput): Promise<PaymentOutput>;
   getPaymentStatus(paymentId: string): Promise<PaymentOutput>;

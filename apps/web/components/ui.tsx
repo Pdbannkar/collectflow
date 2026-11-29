@@ -3,7 +3,8 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { PayStatus } from '@/lib/store';
+import type { PayStatus, DueStatus, Scorecard } from '@/lib/store';
+import { GRADE_STYLE } from '@/lib/engine';
 
 /** Modal that slides up as a bottom sheet on phones and centers on desktop. */
 export function Sheet({
@@ -111,6 +112,38 @@ const STATUS: Record<PayStatus, { label: string; cls: string }> = {
 export function StatusBadge({ status }: { status: PayStatus }) {
   const s = STATUS[status];
   return <span className={cn('inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ring-1', s.cls)}>{s.label}</span>;
+}
+
+const DUE_STATUS: Record<DueStatus, { label: string; cls: string }> = {
+  PAID: { label: 'Paid', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  UPCOMING: { label: 'Upcoming', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
+  DUE: { label: 'Due', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  BOUNCED: { label: 'Bounced · retrying', cls: 'bg-orange-50 text-orange-700 ring-orange-200' },
+  OVERDUE: { label: 'Overdue', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
+};
+
+export function DueBadge({ status, label }: { status: DueStatus; label?: string }) {
+  const s = DUE_STATUS[status];
+  return <span className={cn('inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ring-1 whitespace-nowrap', s.cls)}>{label ?? s.label}</span>;
+}
+
+export function ScoreBadge({ card, size = 'sm' }: { card: Scorecard; size?: 'sm' | 'lg' }) {
+  if (size === 'lg') {
+    return (
+      <div className={cn('inline-flex flex-col items-center justify-center w-20 h-20 rounded-2xl ring-1', GRADE_STYLE[card.grade])}>
+        <span className="text-3xl font-extrabold leading-none">{card.grade === 'NEW' ? '–' : card.grade}</span>
+        <span className="text-[11px] font-bold mt-1">{card.score === null ? 'New' : `${card.score}/100`}</span>
+      </div>
+    );
+  }
+  return (
+    <span
+      title={card.score === null ? 'Not enough payment history yet' : `Payment score ${card.score}/100 · ${card.label}`}
+      className={cn('inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ring-1 whitespace-nowrap', GRADE_STYLE[card.grade])}
+    >
+      {card.grade === 'NEW' ? 'New' : `${card.grade} · ${card.score}`}
+    </span>
+  );
 }
 
 export function Avatar({ name }: { name: string }) {

@@ -6,7 +6,7 @@ import { useStore, PayStatus } from '@/lib/store';
 import { formatCurrency } from '@/lib/utils';
 import { Avatar, Card, EmptyState, PageHeader, Pills, StatusBadge } from '@/components/ui';
 
-type Filter = 'ALL' | PayStatus;
+type Filter = 'ALL' | PayStatus | 'AUTOPAY' | 'MANUAL';
 
 export default function PaymentsPage() {
   const { payments, plans, customerById, openSheet, remind, showToast } = useStore();
@@ -15,7 +15,9 @@ export default function PaymentsPage() {
 
   const term = q.trim().toLowerCase();
   const shown = payments.filter((p) => {
-    if (filter !== 'ALL' && p.status !== filter) return false;
+    if (filter === 'AUTOPAY' && (p.method !== 'UPI AutoPay' || p.status !== 'SUCCESS')) return false;
+    if (filter === 'MANUAL' && p.method === 'UPI AutoPay') return false;
+    if ((filter === 'SUCCESS' || filter === 'FAILED' || filter === 'PENDING') && p.status !== filter) return false;
     if (!term) return true;
     const c = customerById(p.customerId);
     return (c?.name ?? '').toLowerCase().includes(term) || (c?.phone ?? '').includes(term);
@@ -23,7 +25,7 @@ export default function PaymentsPage() {
   const n = (s: PayStatus) => payments.filter((p) => p.status === s).length;
 
   const exportCsv = () => {
-    const rows = [['Date', 'Customer', 'Mobile', 'For', 'Amount', 'Method', 'Status']];
+    const rows = [['Date', 'Customer', 'Mobile', 'For', 'Amount', 'Method', 'Status', 'Reason', 'Reference', 'Collected by']];
     shown.forEach((p) => {
       const c = customerById(p.customerId);
       rows.push([
@@ -34,6 +36,9 @@ export default function PaymentsPage() {
         String(p.amount),
         p.method,
         p.status,
+        p.reason ?? '',
+        p.ref ?? '',
+        p.by ?? '',
       ]);
     });
     const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -47,7 +52,7 @@ export default function PaymentsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Payments"
-        subtitle="Every payment you have received or are waiting for."
+        subtitle="Every AutoPay debit (matched automatically) and every payment recorded by hand."
         action={
           <div className="flex gap-2">
             <button onClick={exportCsv} title="Download CSV" className="p-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">
@@ -70,9 +75,10 @@ export default function PaymentsPage() {
           onChange={setFilter}
           options={[
             { value: 'ALL', label: 'All' },
-            { value: 'SUCCESS', label: `Paid (${n('SUCCESS')})` },
-            { value: 'PENDING', label: `Waiting (${n('PENDING')})` },
-            { value: 'FAILED', label: `Failed (${n('FAILED')})` },
+            { value: 'SUCCESS', label: `Received (${n('SUCCESS')})` },
+            { value: 'AUTOPAY', label: 'By AutoPay' },
+            { value: 'MANUAL', label: 'Cash / online' },
+            { value: 'FAILED', label: `Bounced (${n('FAILED')})` },
           ]}
         />
       </div>
@@ -93,6 +99,8 @@ export default function PaymentsPage() {
                     <div className="text-sm text-slate-500 truncate">
                       {plan?.name ?? 'One-time'} · {p.method} ·{' '}
                       {new Date(p.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                      {p.ref && ` · ${p.ref}`}
+                      {p.by && ` · by ${p.by}`}
                     </div>
                     {p.reason && <div className="text-xs text-rose-600 mt-0.5">{p.reason}</div>}
                   </div>

@@ -107,15 +107,9 @@ async function main() {
 
   // --- Gateway Configs ---
   await prisma.gatewayConfig.upsert({
-    where: { provider: 'CASHFREE' },
+    where: { provider: 'PAYU' },
     update: {},
-    create: { provider: 'CASHFREE', isEnabled: true, config: { sandboxMode: true, note: 'Set CASHFREE_APP_ID and CASHFREE_SECRET_KEY in .env to activate' } },
-  });
-
-  await prisma.gatewayConfig.upsert({
-    where: { provider: 'RAZORPAY' },
-    update: {},
-    create: { provider: 'RAZORPAY', isEnabled: true, config: { sandboxMode: true, note: 'Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env to activate' } },
+    create: { provider: 'PAYU', isEnabled: true, config: { sandboxMode: true, note: 'Set PAYU_MERCHANT_KEY and PAYU_SALT in .env to activate' } },
   });
 
   // --- Admin Settings ---

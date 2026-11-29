@@ -1,192 +1,228 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  Data, Customer, Plan, Due, OneTime, Settings, PayMode, Frequency, Scorecard, Alert, DueStatus, Behaviour,
+  buildDues, runAutopay, dueStatus, outstanding, scorecard, alerts as buildAlerts, toISODate, startOfToday,
+  addPeriods, daysBetween, simulateDebit, nextAttemptAt, paidAmount, MAX_ATTEMPTS, canDebit, isNonPeak,
+} from './engine';
+import { INDUSTRIES, IndustryConfig, Industry, SAMPLE } from './industry';
 
-// ─── Types ──────────────────────────────────────────────────────────────
-export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY';
-export type PayMethod = 'Cash' | 'UPI' | 'Bank Transfer' | 'UPI AutoPay' | 'Payment Link';
+export * from './engine';
+export { INDUSTRIES } from './industry';
+export type { Industry } from './industry';
+
+// ─── Ledger rows (what the Payments page lists) ─────────────────────────
 export type PayStatus = 'SUCCESS' | 'PENDING' | 'FAILED';
-
-export interface Customer {
-  id: string;
-  name: string;
-  phone: string;
-  refId?: string;
-  email?: string;
-  pan?: string;
-  panVerified?: boolean;
-}
-
-export interface Plan {
-  id: string;
-  customerId: string;
-  name: string;
-  amount: number; // per instalment
-  frequency: Frequency;
-  count: number; // number of instalments
-  paidCount: number;
-  startDate: string; // yyyy-mm-dd
-  status: 'ACTIVE' | 'PAUSED';
-  autopay: boolean;
-}
+export type PayMethod = 'UPI AutoPay' | PayMode;
 
 export interface Payment {
   id: string;
   customerId: string;
   planId?: string;
+  dueId?: string;
   amount: number;
   method: PayMethod;
   status: PayStatus;
   date: string; // ISO
   reason?: string;
+  ref?: string;
+  by?: string;
 }
 
 export type Sheet =
   | { type: 'customer' }
   | { type: 'plan'; customerId?: string }
-  | { type: 'collect'; customerId?: string; planId?: string }
+  | { type: 'collect'; customerId?: string; dueId?: string }
+  | { type: 'promise'; dueId: string }
   | null;
 
-// ─── Helpers ────────────────────────────────────────────────────────────
-export const FREQ_LABEL: Record<Frequency, string> = {
-  DAILY: 'Daily',
-  WEEKLY: 'Weekly',
-  MONTHLY: 'Monthly',
-  QUARTERLY: 'Every 3 months',
+const uid = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+// ─── Sample data ────────────────────────────────────────────────────────
+const NAMES = ['Aarav Sharma', 'Kavita Deshmukh', 'Sunil Verma', 'Pooja Iyer', 'Nitin Kulkarni', 'Mohit Rao'];
+const PHONES = ['9811122233', '9822334455', '9833445566', '9844556677', '9855667788', '9866778899'];
+
+export const DEFAULT_SETTINGS: Settings = {
+  industry: 'EDUCATION',
+  businessName: '',
+  graceDays: 3,
+  lateFee: { enabled: true, afterDays: 5, amount: 100 },
+  reminders: true,
+  receipts: true,
 };
 
-export const FREQ_UNIT: Record<Frequency, string> = {
-  DAILY: 'day',
-  WEEKLY: 'week',
-  MONTHLY: 'month',
-  QUARTERLY: '3 months',
-};
+export function seed(industry: Industry, now = new Date()): Data {
+  const cfg = INDUSTRIES[industry];
+  const sample = SAMPLE[industry];
+  const today = startOfToday(now);
 
-export function toISODate(d: Date) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-export function addPeriods(start: string, freq: Frequency, n: number): Date {
-  const d = new Date(start + 'T00:00:00');
-  if (freq === 'DAILY') d.setDate(d.getDate() + n);
-  if (freq === 'WEEKLY') d.setDate(d.getDate() + 7 * n);
-  if (freq === 'MONTHLY') d.setMonth(d.getMonth() + n);
-  if (freq === 'QUARTERLY') d.setMonth(d.getMonth() + 3 * n);
-  return d;
-}
-
-export function startOfToday() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-/** Next unpaid due date, or null when the plan is fully paid. */
-export function nextDue(plan: Plan): Date | null {
-  if (plan.paidCount >= plan.count) return null;
-  return addPeriods(plan.startDate, plan.frequency, plan.paidCount);
-}
-
-export function daysUntil(d: Date) {
-  return Math.round((d.getTime() - startOfToday().getTime()) / 86_400_000);
-}
-
-export function dueLabel(d: Date | null) {
-  if (!d) return 'Fully paid';
-  const n = daysUntil(d);
-  if (n < -1) return `${-n} days late`;
-  if (n === -1) return '1 day late';
-  if (n === 0) return 'Due today';
-  if (n === 1) return 'Due tomorrow';
-  return `Due in ${n} days`;
-}
-
-export function planBalance(plan: Plan) {
-  return Math.max(0, (plan.count - plan.paidCount) * plan.amount);
-}
-
-// ─── Seed data (relative to today so the demo always looks current) ─────
-function seed() {
-  const today = startOfToday();
-  const shift = (days: number, hours = 10) => {
+  // start date so that, after `paid` instalments, the next one falls `offset` days from today
+  const startFor = (paid: number, offset: number) => {
     const d = new Date(today);
-    d.setDate(d.getDate() + days);
-    d.setHours(hours, 15);
-    return d;
-  };
-  // start date such that the next due (after `paid` instalments) lands `offset` days from today
-  const startFor = (freq: Frequency, paid: number, offset: number) => {
-    const target = shift(offset);
-    const d = new Date(target);
-    if (freq === 'MONTHLY') d.setMonth(d.getMonth() - paid);
-    if (freq === 'QUARTERLY') d.setMonth(d.getMonth() - 3 * paid);
-    if (freq === 'WEEKLY') d.setDate(d.getDate() - 7 * paid);
-    if (freq === 'DAILY') d.setDate(d.getDate() - paid);
+    d.setDate(d.getDate() + offset);
+    d.setMonth(d.getMonth() - paid);
     return toISODate(d);
   };
 
-  const customers: Customer[] = [
-    { id: 'C1', name: 'Aarav Sharma', phone: '9811122233', refId: 'STU-081', pan: 'ABCPS1234A', panVerified: true },
-    { id: 'C2', name: 'Kavita Deshmukh', phone: '9822334455', refId: 'STU-092' },
-    { id: 'C3', name: 'Sunil Verma', phone: '9833445566', refId: 'STU-114' },
-    { id: 'C4', name: 'Pooja Iyer', phone: '9844556677', refId: 'STU-150' },
-    { id: 'C5', name: 'Nitin Gadkari', phone: '9855667788', refId: 'STU-188' },
-    { id: 'C6', name: 'Mohit Rao', phone: '9866778899', refId: 'STU-201' },
+  const behaviours: Behaviour[] = ['GOOD', 'SALARY', 'GOOD', 'GOOD', 'RISKY', 'GOOD'];
+  const customers: Customer[] = NAMES.map((name, i) => ({
+    id: `C${i + 1}`,
+    name,
+    phone: PHONES[i],
+    refId: sample.refs[i],
+    behaviour: behaviours[i],
+    ...(i === 0 ? { pan: 'ABCPS1234A', panVerified: true } : {}),
+  }));
+
+  // [history paid, next due offset in days, autopay?]
+  const shape: [number, number, boolean][] = [
+    [7, 13, true], // C1 always pays on first try
+    [8, 0, true], // C2 due today, bounces until salary arrives
+    [5, -2, false], // C3 pays by hand, 2 days late now
+    [4, 5, true], // C4 good
+    [3, -10, true], // C5 AutoPay keeps bouncing → overdue
+    [6, 6, true], // C6 paused AutoPay (or locked mandate for lending)
   ];
 
-  const plans: Plan[] = [
-    { id: 'P1', customerId: 'C1', name: 'Monthly Tuition', amount: 3500, frequency: 'MONTHLY', count: 12, paidCount: 7, startDate: startFor('MONTHLY', 7, 13), status: 'ACTIVE', autopay: true },
-    { id: 'P2', customerId: 'C2', name: 'Bus & Lab Fee', amount: 4200, frequency: 'MONTHLY', count: 10, paidCount: 8, startDate: startFor('MONTHLY', 8, 3), status: 'ACTIVE', autopay: true },
-    { id: 'P3', customerId: 'C3', name: 'Term Fee', amount: 8000, frequency: 'QUARTERLY', count: 3, paidCount: 2, startDate: startFor('QUARTERLY', 2, -2), status: 'ACTIVE', autopay: false },
-    { id: 'P4', customerId: 'C4', name: 'Activity Fee', amount: 2500, frequency: 'QUARTERLY', count: 4, paidCount: 4, startDate: startFor('QUARTERLY', 4, 0), status: 'ACTIVE', autopay: true },
-    { id: 'P5', customerId: 'C5', name: 'Phone EMI', amount: 2400, frequency: 'MONTHLY', count: 6, paidCount: 3, startDate: startFor('MONTHLY', 3, -10), status: 'ACTIVE', autopay: true },
-    { id: 'P6', customerId: 'C6', name: 'Monthly Fee', amount: 3200, frequency: 'MONTHLY', count: 12, paidCount: 4, startDate: startFor('MONTHLY', 4, 0), status: 'ACTIVE', autopay: false },
-  ];
+  const plans: Plan[] = shape.map(([paid, offset, autopay], i) => {
+    const start = startFor(paid, offset);
+    const createdAt = new Date(start + 'T09:00:00');
+    createdAt.setDate(createdAt.getDate() - 2);
+    return {
+      id: `P${i + 1}`,
+      customerId: `C${i + 1}`,
+      name: sample.plans[i].name,
+      amount: sample.plans[i].amount,
+      frequency: 'MONTHLY' as Frequency,
+      count: cfg.defaultOpenEnded ? null : paid + 6,
+      startDate: start,
+      status: 'ACTIVE' as const,
+      mandate: autopay
+        ? {
+            status: 'ACTIVE' as const,
+            locked: cfg.lockedMandate,
+            umrn: `PAYU${(100000 + i * 7919).toString()}`,
+            createdAt: createdAt.toISOString(),
+            activeSince: createdAt.toISOString(),
+          }
+        : null,
+    };
+  });
 
-  const payments: Payment[] = [
-    { id: 'T1', customerId: 'C1', planId: 'P1', amount: 3500, method: 'UPI AutoPay', status: 'SUCCESS', date: shift(0, 9).toISOString() },
-    { id: 'T2', customerId: 'C2', planId: 'P2', amount: 4200, method: 'UPI AutoPay', status: 'SUCCESS', date: shift(0, 8).toISOString() },
-    { id: 'T3', customerId: 'C3', planId: 'P3', amount: 8000, method: 'Payment Link', status: 'PENDING', date: shift(-1, 16).toISOString() },
-    { id: 'T4', customerId: 'C4', planId: 'P4', amount: 2500, method: 'Cash', status: 'SUCCESS', date: shift(-2, 18).toISOString() },
-    { id: 'T5', customerId: 'C5', planId: 'P5', amount: 2400, method: 'UPI AutoPay', status: 'FAILED', date: shift(-10, 5).toISOString(), reason: 'Not enough balance' },
-    { id: 'T6', customerId: 'C6', planId: 'P6', amount: 3200, method: 'UPI', status: 'SUCCESS', date: shift(-12, 11).toISOString() },
-  ];
+  let data: Data = {
+    settings: { ...DEFAULT_SETTINGS, industry, businessName: sample.business },
+    customers,
+    plans,
+    dues: plans.flatMap((p) => buildDues(p, [], now)),
+    oneTimes: [],
+  };
+  data = runAutopay(data, now);
 
-  return { customers, plans, payments };
+  // History: anything older than 20 days that AutoPay did not clear was collected by hand.
+  const h = (s: string) => {
+    let x = 0;
+    for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) % 1000;
+    return x / 1000;
+  };
+  data.dues = data.dues.map((d) => {
+    if (daysBetween(d.dueDate, now) <= 20 || paidAmount(d) >= d.amount) return d;
+    const c = customers.find((x) => x.id === d.customerId)!;
+    const r = h(d.id);
+    const delay = c.behaviour === 'RISKY' ? 4 + Math.round(r * 8) : r < 0.5 ? 0 : 2 + Math.round(r * 7);
+    const paidDate = new Date(d.dueDate + 'T00:00:00');
+    paidDate.setDate(paidDate.getDate() + delay);
+    const mode: PayMode = r < 0.6 ? 'Cash' : 'UPI';
+    const fee = DEFAULT_SETTINGS.lateFee.enabled && delay >= DEFAULT_SETTINGS.lateFee.afterDays ? DEFAULT_SETTINGS.lateFee.amount : 0;
+    return {
+      ...d,
+      collections: [{
+        id: `${d.id}-c1`, amount: d.amount + fee - paidAmount(d), date: toISODate(paidDate),
+        recordedAt: paidDate.toISOString(), mode, by: 'Owner', ref: mode === 'UPI' ? `UTR${Math.round(r * 1e9)}` : undefined,
+      }],
+    };
+  });
+
+  // C5 promised to pay in 2 days
+  const promiseDate = new Date(today);
+  promiseDate.setDate(promiseDate.getDate() + 2);
+  const c5Due = data.dues.filter((d) => d.customerId === 'C5' && d.dueDate <= toISODate(today)).pop();
+  if (c5Due) {
+    c5Due.promise = { date: toISODate(promiseDate), note: 'Will pay after getting salary', madeOn: toISODate(new Date(today.getTime() - 86_400_000)) };
+  }
+
+  // C6 paused AutoPay yesterday (customers can't do this on locked lending mandates)
+  if (!cfg.lockedMandate) {
+    const p6 = data.plans.find((p) => p.id === 'P6')!;
+    const yesterday = new Date(now.getTime() - 86_400_000);
+    p6.mandate = { ...p6.mandate!, status: 'PAUSED', createdAt: yesterday.toISOString() };
+  }
+
+  // A one-time payment
+  const ot = new Date(today);
+  ot.setDate(ot.getDate() - 5);
+  data.oneTimes = [{
+    id: 'O1', customerId: 'C3', amount: cfg.due === 'Rent' ? 10000 : 1500,
+    date: toISODate(ot), recordedAt: ot.toISOString(), mode: 'Cash',
+    note: cfg.due === 'Rent' ? 'Security deposit' : 'Registration charge', by: 'Owner',
+  }];
+
+  return data;
 }
 
 // ─── Store ──────────────────────────────────────────────────────────────
-interface StoreValue {
-  customers: Customer[];
-  plans: Plan[];
+interface StoreValue extends Data {
+  now: Date;
+  cfg: IndustryConfig;
   payments: Payment[];
+  alerts: Alert[];
   customerById: (id: string) => Customer | undefined;
+  planById: (id: string) => Plan | undefined;
+  dueById: (id: string) => Due | undefined;
+  statusOf: (due: Due) => DueStatus;
+  outstandingOf: (due: Due) => number;
+  scoreOf: (customerId: string) => Scorecard;
+  /** Unpaid dues of a customer, oldest first (excluding future dues) */
+  openDues: (customerId?: string) => Due[];
+
   addCustomer: (c: Omit<Customer, 'id'>) => Customer;
-  addPlan: (p: Omit<Plan, 'id' | 'paidCount' | 'status'>) => Plan;
+  addPlan: (p: { customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean }) => Plan;
   togglePlan: (id: string) => void;
-  recordPayment: (p: { customerId: string; planId?: string; amount: number; method: PayMethod }) => void;
+  approveMandate: (planId: string) => void;
+  setMandateStatus: (planId: string, status: 'PAUSED' | 'REVOKED' | 'ACTIVE') => void;
+  rehit: (dueId: string) => void;
+  collect: (p: { customerId: string; dueId?: string; amount: number; date: string; mode: PayMode; ref?: string; by?: string; note?: string }) => void;
+  setPromise: (dueId: string, date: string, note?: string) => void;
+  clearPromise: (dueId: string) => void;
+  waiveLateFee: (dueId: string) => void;
+  sendPaymentLink: (dueId: string) => void;
   remind: (customerId: string) => void;
+  updateSettings: (s: Partial<Settings>) => void;
+  loadSample: (industry: Industry) => void;
+  resetDemo: () => void;
+
   sheet: Sheet;
   openSheet: (s: Sheet) => void;
   closeSheet: () => void;
   toast: string;
   showToast: (msg: string) => void;
-  resetDemo: () => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
-const STORAGE_KEY = 'collectflow_demo_v2';
-const uid = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+const STORAGE_KEY = 'collectflow_demo_v3';
+
+function initialIndustry(): Industry {
+  return 'EDUCATION';
+}
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState(seed);
+  const [data, setData] = useState<Data>(() => seed(initialIndustry()));
+  const [now, setNow] = useState(() => new Date());
   const [loaded, setLoaded] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [toast, setToast] = useState('');
 
+  // Load saved data, then keep the AutoPay engine ticking every minute.
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -194,6 +230,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {}
     setLoaded(true);
   }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const tick = () => {
+      const t = new Date();
+      setNow(t);
+      setData((d) => {
+        const extra = d.plans.filter((p) => p.status === 'ACTIVE').flatMap((p) => buildDues(p, d.dues, t));
+        const next = extra.length ? { ...d, dues: [...d.dues, ...extra] } : d;
+        return runAutopay(next, t);
+      });
+    };
+    tick();
+    const id = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(id);
+  }, [loaded]);
 
   useEffect(() => {
     if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -205,53 +257,186 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo<StoreValue>(() => {
+    const s = data.settings;
+    const cfg = INDUSTRIES[s.industry];
     const customerById = (id: string) => data.customers.find((c) => c.id === id);
+    const planById = (id: string) => data.plans.find((p) => p.id === id);
+    const dueById = (id: string) => data.dues.find((d) => d.id === id);
+    const statusOf = (due: Due) => dueStatus(due, s, now);
+    const outstandingOf = (due: Due) => outstanding(due, s, now);
+    const scores = new Map<string, Scorecard>();
+    const scoreOf = (id: string) => {
+      if (!scores.has(id)) scores.set(id, scorecard(id, data, now));
+      return scores.get(id)!;
+    };
+    const openDues = (customerId?: string) =>
+      data.dues
+        .filter((d) => (!customerId || d.customerId === customerId) && statusOf(d) !== 'PAID' && statusOf(d) !== 'UPCOMING')
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+    // Ledger
+    const payments: Payment[] = [
+      ...data.dues.flatMap((d) => [
+        ...d.attempts.map<Payment>((a) => ({
+          id: a.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: a.amount,
+          method: 'UPI AutoPay', status: a.ok ? 'SUCCESS' : 'FAILED', date: a.at, reason: a.reason,
+        })),
+        ...d.collections.map<Payment>((c) => ({
+          id: c.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: c.amount,
+          method: c.mode, status: 'SUCCESS', date: c.recordedAt.slice(0, 10) === c.date ? c.recordedAt : new Date(c.date + 'T12:00:00').toISOString(),
+          ref: c.ref, by: c.by,
+        })),
+      ]),
+      ...data.oneTimes.map<Payment>((o) => ({
+        id: o.id, customerId: o.customerId, amount: o.amount, method: o.mode, status: 'SUCCESS',
+        date: o.recordedAt.slice(0, 10) === o.date ? o.recordedAt : new Date(o.date + 'T12:00:00').toISOString(), ref: o.ref, by: o.by,
+      })),
+    ].sort((a, b) => b.date.localeCompare(a.date));
+
+    const name = (id: string) => customerById(id)?.name ?? 'customer';
+
     return {
       ...data,
-      customerById,
+      now,
+      cfg,
+      payments,
+      alerts: buildAlerts(data, now),
+      customerById, planById, dueById, statusOf, outstandingOf, scoreOf, openDues,
+
       addCustomer: (c) => {
         const created = { ...c, id: uid('C') };
         setData((d) => ({ ...d, customers: [created, ...d.customers] }));
         return created;
       },
-      addPlan: (p) => {
-        const created: Plan = { ...p, id: uid('P'), paidCount: 0, status: 'ACTIVE' };
-        setData((d) => ({ ...d, plans: [created, ...d.plans] }));
-        const name = customerById(p.customerId)?.name ?? 'customer';
-        showToast(p.autopay ? `Plan created. AutoPay link sent to ${name} on WhatsApp.` : `Plan created for ${name}.`);
+
+      addPlan: ({ autopay, ...p }) => {
+        const created: Plan = {
+          ...p,
+          id: uid('P'),
+          status: 'ACTIVE',
+          mandate: autopay
+            ? { status: 'PENDING', locked: cfg.lockedMandate, umrn: `PAYU${Date.now().toString().slice(-8)}`, createdAt: new Date().toISOString() }
+            : null,
+        };
+        setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...buildDues(created, [], new Date())] }));
+        showToast(autopay ? `Plan created. AutoPay approval link sent to ${name(p.customerId)} on WhatsApp.` : `Plan created for ${name(p.customerId)}.`);
         return created;
       },
-      togglePlan: (id) => {
-        setData((d) => ({
+
+      togglePlan: (id) =>
+        setData((d) => ({ ...d, plans: d.plans.map((p) => (p.id === id ? { ...p, status: p.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' } : p)) })),
+
+      approveMandate: (planId) => {
+        const t = new Date().toISOString();
+        setData((d) => runAutopay({
           ...d,
-          plans: d.plans.map((p) => (p.id === id ? { ...p, status: p.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' } : p)),
-        }));
+          plans: d.plans.map((p) => (p.id === planId && p.mandate ? { ...p, mandate: { ...p.mandate, status: 'ACTIVE', activeSince: t, createdAt: t } } : p)),
+        }, new Date()));
+        showToast('AutoPay approved. Future payments will be collected automatically.');
       },
-      recordPayment: ({ customerId, planId, amount, method }) => {
-        const payment: Payment = { id: uid('T'), customerId, planId, amount, method, status: 'SUCCESS', date: new Date().toISOString() };
+
+      setMandateStatus: (planId, status) => {
+        const plan = planById(planId);
+        if (!plan?.mandate) return;
+        if (plan.mandate.locked && status !== 'ACTIVE') {
+          showToast('This is a locked (irrevocable) mandate. The customer cannot pause or cancel it.');
+          return;
+        }
+        const t = new Date().toISOString();
         setData((d) => ({
           ...d,
-          payments: [payment, ...d.payments],
-          plans: d.plans.map((p) =>
-            p.id === planId ? { ...p, paidCount: Math.min(p.count, p.paidCount + Math.max(1, Math.round(amount / p.amount))) } : p,
+          plans: d.plans.map((p) => (p.id === planId && p.mandate ? { ...p, mandate: { ...p.mandate, status, createdAt: t, ...(status === 'ACTIVE' ? { activeSince: t } : {}) } } : p)),
+        }));
+        showToast(status === 'ACTIVE' ? 'AutoPay is back on.' : `${name(plan.customerId)} ${status === 'PAUSED' ? 'paused' : 'cancelled'} AutoPay. You'll need to collect manually.`);
+      },
+
+      rehit: (dueId) => {
+        const due = dueById(dueId);
+        const plan = due && planById(due.planId);
+        if (!due || !plan) return;
+        if (!canDebit(plan)) return showToast('AutoPay is not active for this plan.');
+        if (due.attempts.length >= MAX_ATTEMPTS) return showToast('All 4 AutoPay attempts are used for this payment. Send a payment link or collect manually.');
+        const t = new Date();
+        const res = simulateDebit(customerById(due.customerId), due, due.attempts.length);
+        setData((d) => ({
+          ...d,
+          dues: d.dues.map((x) =>
+            x.id === dueId
+              ? { ...x, attempts: [...x.attempts, { id: `${x.id}-a${x.attempts.length + 1}`, at: t.toISOString(), ok: res.ok, amount: Math.max(0, x.amount - paidAmount(x)), reason: res.reason, manual: true }] }
+              : x,
           ),
         }));
-        showToast(`₹${amount.toLocaleString('en-IN')} received from ${customerById(customerId)?.name ?? 'customer'}. Receipt sent.`);
+        const peakNote = isNonPeak(t) ? '' : ' (sent now; PayU will process it in the next non-peak window)';
+        showToast(res.ok ? `₹${due.amount.toLocaleString('en-IN')} collected from ${name(due.customerId)} by AutoPay${peakNote}.` : `Bounced again: ${res.reason}. ${MAX_ATTEMPTS - due.attempts.length - 1} tries left.`);
       },
-      remind: (customerId) => {
-        showToast(`Reminder sent to ${customerById(customerId)?.name ?? 'customer'} on WhatsApp.`);
+
+      collect: ({ customerId, dueId, amount, date, mode, ref, by, note }) => {
+        const recordedAt = new Date().toISOString();
+        setData((d) => {
+          if (!dueId) {
+            return { ...d, oneTimes: [{ id: uid('O'), customerId, amount, date, recordedAt, mode, ref, by, note }, ...d.oneTimes] };
+          }
+          const first = d.dues.find((x) => x.id === dueId)!;
+          // Pay the chosen due first, then any later unpaid dues of the same plan.
+          const order = d.dues
+            .filter((x) => x.planId === first.planId && (x.id === dueId || x.dueDate > first.dueDate))
+            .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+          let left = amount;
+          const updates = new Map<string, Due>();
+          for (const x of order) {
+            if (left <= 0) break;
+            const need = outstanding(x, d.settings, new Date());
+            if (need <= 0) continue;
+            const pay = Math.min(need, left);
+            left -= pay;
+            updates.set(x.id, { ...x, collections: [...x.collections, { id: uid('K'), amount: pay, date, recordedAt, mode, ref, by, note }] });
+          }
+          const oneTimes = left > 0
+            ? [{ id: uid('O'), customerId, amount: left, date, recordedAt, mode, ref, by, note: 'Advance / extra amount' }, ...d.oneTimes]
+            : d.oneTimes;
+          return { ...d, dues: d.dues.map((x) => updates.get(x.id) ?? x), oneTimes };
+        });
+        showToast(`₹${amount.toLocaleString('en-IN')} received from ${name(customerId)} (${mode}). Receipt sent.`);
       },
+
+      setPromise: (dueId, date, note) => {
+        setData((d) => ({ ...d, dues: d.dues.map((x) => (x.id === dueId ? { ...x, promise: { date, note, madeOn: toISODate(new Date()) } } : x)) }));
+        showToast(`Promise saved. We'll remind you on ${new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.`);
+      },
+
+      clearPromise: (dueId) => setData((d) => ({ ...d, dues: d.dues.map((x) => (x.id === dueId ? { ...x, promise: undefined } : x)) })),
+
+      waiveLateFee: (dueId) => {
+        setData((d) => ({ ...d, dues: d.dues.map((x) => (x.id === dueId ? { ...x, lateFeeWaived: true } : x)) }));
+        showToast('Late fee waived.');
+      },
+
+      sendPaymentLink: (dueId) => {
+        const due = dueById(dueId);
+        if (due) showToast(`PayU payment link for ₹${outstanding(due, s, new Date()).toLocaleString('en-IN')} sent to ${name(due.customerId)} on WhatsApp.`);
+      },
+
+      remind: (customerId) => showToast(`Reminder sent to ${name(customerId)} on WhatsApp.`),
+
+      updateSettings: (patch) => setData((d) => ({ ...d, settings: { ...d.settings, ...patch } })),
+
+      loadSample: (industry) => {
+        setData(seed(industry, new Date()));
+        showToast(`Sample ${INDUSTRIES[industry].label} data loaded.`);
+      },
+
+      resetDemo: () => {
+        setData(seed(s.industry, new Date()));
+        showToast('Demo data reset.');
+      },
+
       sheet,
       openSheet: setSheet,
       closeSheet: () => setSheet(null),
       toast,
       showToast,
-      resetDemo: () => {
-        setData(seed());
-        showToast('Demo data reset.');
-      },
     };
-  }, [data, sheet, toast, showToast]);
+  }, [data, now, sheet, toast, showToast]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
@@ -260,4 +445,20 @@ export function useStore() {
   const ctx = useContext(StoreContext);
   if (!ctx) throw new Error('useStore must be used inside <StoreProvider>');
   return ctx;
+}
+
+// ─── Small display helpers ──────────────────────────────────────────────
+export function dueLabel(due: Due, status: DueStatus, now = new Date()) {
+  const n = daysBetween(due.dueDate, now);
+  if (status === 'PAID') return 'Paid';
+  if (n < -1) return `Due in ${-n} days`;
+  if (n === -1) return 'Due tomorrow';
+  if (n === 0) return 'Due today';
+  if (n === 1) return '1 day late';
+  return `${n} days late`;
+}
+
+export function shortDate(s: string | Date) {
+  const d = typeof s === 'string' ? new Date(s.length === 10 ? s + 'T00:00:00' : s) : s;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
