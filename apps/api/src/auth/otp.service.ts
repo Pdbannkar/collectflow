@@ -59,12 +59,13 @@ export class OtpService {
       const raw = this.cfg.get<string>('SMS_PROVIDER');
       this.logger.error(
         `SMS provider not configured (SMS_PROVIDER is ${raw === undefined ? 'not set' : `"${raw}"`}). ` +
-          'Set SMS_PROVIDER=infobip with INFOBIP_BASE_URL, INFOBIP_API_KEY and INFOBIP_SENDER.',
+          'Set SMS_PROVIDER=msg91 (with MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID) or SMS_PROVIDER=infobip (with INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER).',
       );
       throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
     }
-    if (p === 'msg91' && (!this.cfg.get('MSG91_AUTH_KEY') || !this.cfg.get('MSG91_OTP_TEMPLATE_ID'))) {
-      this.logger.error('MSG91_AUTH_KEY or MSG91_OTP_TEMPLATE_ID is missing.');
+    if (p === 'msg91' && (!this.cfg.get<string>('MSG91_AUTH_KEY')?.trim() || !this.cfg.get<string>('MSG91_OTP_TEMPLATE_ID')?.trim())) {
+      const missing = ['MSG91_AUTH_KEY', 'MSG91_OTP_TEMPLATE_ID'].filter((k) => !this.cfg.get<string>(k)?.trim());
+      this.logger.error(`MSG91 settings missing: ${missing.join(', ')}`);
       throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
     }
     if (p === 'infobip') {
@@ -130,24 +131,29 @@ export class OtpService {
       return;
     }
     if (this.provider === 'infobip') return this.sendViaInfobip(phone, otp);
-    // MSG91 OTP API v5 — check the parameters against your MSG91 account docs.
+    // MSG91 Send OTP API v5: POST /api/v5/otp?template_id=&mobile=&otp=&otp_expiry= with an "authkey" header.
+    // We generate and verify the OTP ourselves, so our code is passed in `otp` and fills ##OTP## in the
+    // MSG91 template (which is linked to your DLT template in the MSG91 panel).
     try {
       const r = await axios.post(
         'https://control.msg91.com/api/v5/otp',
-        { otp },
+        {},
         {
           params: {
-            template_id: this.cfg.get('MSG91_OTP_TEMPLATE_ID'),
+            template_id: this.cfg.get<string>('MSG91_OTP_TEMPLATE_ID')!.trim(),
             mobile: `91${phone}`,
+            otp,
             otp_expiry: this.cfg.get<number>('OTP_EXPIRES_MINUTES', 10),
+            realTimeResponse: 1,
           },
-          headers: { authkey: this.cfg.get<string>('MSG91_AUTH_KEY')!, 'Content-Type': 'application/json' },
+          headers: { authkey: this.cfg.get<string>('MSG91_AUTH_KEY')!.trim(), 'Content-Type': 'application/json', accept: 'application/json' },
           timeout: 10_000,
         },
       );
-      if (r.data?.type && r.data.type !== 'success') throw new Error(r.data?.message || 'MSG91 rejected the request');
+      if (r.data?.type !== 'success') throw new Error(r.data?.message || 'MSG91 rejected the request');
     } catch (e: any) {
-      this.logger.error(`MSG91 send failed: ${e?.message}`);
+      const detail = e?.response?.data?.message || e?.message;
+      this.logger.error(`MSG91 send failed: ${detail}`);
       throw new ServiceUnavailableException('Could not send the OTP. Please try again in a minute.');
     }
   }
