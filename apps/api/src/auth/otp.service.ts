@@ -44,7 +44,8 @@ export class OtpService {
   }
 
   private get provider(): 'infobip' | 'msg91' | 'console' | 'none' {
-    const p = (this.cfg.get<string>('SMS_PROVIDER') || '').toLowerCase();
+    // Tolerate stray spaces/quotes from dashboard copy-paste, e.g. ' "Infobip" '.
+    const p = (this.cfg.get<string>('SMS_PROVIDER') || '').trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
     if (p === 'infobip') return 'infobip';
     if (p === 'msg91') return 'msg91';
     if (p === 'console' || (!p && !this.isProduction)) return 'console';
@@ -55,7 +56,11 @@ export class OtpService {
   assertCanSend() {
     const p = this.provider;
     if (p === 'none' || (p === 'console' && this.isProduction)) {
-      this.logger.error('SMS provider not configured. Set SMS_PROVIDER=msg91 with MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID.');
+      const raw = this.cfg.get<string>('SMS_PROVIDER');
+      this.logger.error(
+        `SMS provider not configured (SMS_PROVIDER is ${raw === undefined ? 'not set' : `"${raw}"`}). ` +
+          'Set SMS_PROVIDER=infobip with INFOBIP_BASE_URL, INFOBIP_API_KEY and INFOBIP_SENDER.',
+      );
       throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
     }
     if (p === 'msg91' && (!this.cfg.get('MSG91_AUTH_KEY') || !this.cfg.get('MSG91_OTP_TEMPLATE_ID'))) {
