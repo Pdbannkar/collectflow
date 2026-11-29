@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { BellRing, Info } from 'lucide-react';
+import { AlertTriangle, BellRing, Clock3, Info, RotateCw } from 'lucide-react';
 import { useStore, daysLate, MAX_ATTEMPTS } from '@/lib/store';
 import { formatCurrency } from '@/lib/utils';
-import { Card, EmptyState, PageHeader, Pills } from '@/components/ui';
+import { Card, EmptyState, PageHeader, Pills, StatCard, IconChip } from '@/components/ui';
 import { DueRow } from '@/components/due-row';
 
 type Filter = 'ALL' | 'OVERDUE' | 'BOUNCED' | 'DUE' | 'PROMISED';
@@ -24,9 +24,9 @@ export default function FollowUpsPage() {
       <PageHeader title="Follow-ups" subtitle={`${all.length} ${cfg.dueLower}s pending · ${formatCurrency(sum(all))}`} />
 
       <div className="grid grid-cols-3 gap-3">
-        <Mini label="Overdue" value={sum(by('OVERDUE'))} n={by('OVERDUE').length} cls="text-rose-600" />
-        <Mini label="Bounced, retrying" value={sum(by('BOUNCED'))} n={by('BOUNCED').length} cls="text-orange-600" />
-        <Mini label="Due, not yet paid" value={sum(by('DUE'))} n={by('DUE').length} cls="text-amber-600" />
+        <StatCard icon={<AlertTriangle className="w-5 h-5" />} tone="rose" label="Overdue" value={formatCurrency(sum(by('OVERDUE')))} note={`${by('OVERDUE').length} pending`} />
+        <StatCard icon={<RotateCw className="w-5 h-5" />} tone="orange" label="Bounced" value={formatCurrency(sum(by('BOUNCED')))} note={`${by('BOUNCED').length} retrying`} />
+        <StatCard icon={<Clock3 className="w-5 h-5" />} tone="amber" label="Due, unpaid" value={formatCurrency(sum(by('DUE')))} note={`${by('DUE').length} pending`} />
       </div>
 
       <Pills
@@ -53,8 +53,8 @@ export default function FollowUpsPage() {
         )}
       </Card>
 
-      <Card className="p-4 flex gap-3 text-sm text-slate-600 bg-slate-50">
-        <Info className="w-5 h-5 text-slate-400 flex-shrink-0 mt-0.5" />
+      <Card className="p-4 flex gap-3 text-sm text-slate-600 bg-gradient-to-br from-white to-brand-50/60">
+        <IconChip tone="brand"><Info className="w-5 h-5" /></IconChip>
         <p>
           <strong className="text-slate-800">How AutoPay retries work:</strong> the customer gets a notice the day before. On the due date we try at 7 AM; if it
           bounces we retry at 2 PM, next day 7 AM and the day after at 10 PM ({MAX_ATTEMPTS} tries in total, the most NPCI allows, all in non-peak hours).
@@ -63,15 +63,5 @@ export default function FollowUpsPage() {
         </p>
       </Card>
     </div>
-  );
-}
-
-function Mini({ label, value, n, cls }: { label: string; value: number; n: number; cls: string }) {
-  return (
-    <Card className="p-3 sm:p-4">
-      <div className="text-xs sm:text-sm font-medium text-slate-500">{label}</div>
-      <div className="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">{formatCurrency(value)}</div>
-      <div className={`text-xs font-semibold ${cls}`}>{n} pending</div>
-    </Card>
   );
 }

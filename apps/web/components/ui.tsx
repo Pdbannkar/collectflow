@@ -96,7 +96,7 @@ export function PrimaryButton({ className, ...props }: React.ButtonHTMLAttribute
     <button
       {...props}
       className={cn(
-        'w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl text-base font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-colors',
+        'w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl text-base font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-brand-600/20 transition-colors',
         className,
       )}
     />
@@ -127,12 +127,32 @@ export function DueBadge({ status, label }: { status: DueStatus; label?: string 
   return <span className={cn('inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ring-1 whitespace-nowrap', s.cls)}>{label ?? s.label}</span>;
 }
 
+const RING_COLOR: Record<Scorecard['grade'], string> = {
+  A: '#10b981',
+  B: '#0ea5e9',
+  C: '#f59e0b',
+  D: '#f43f5e',
+  NEW: '#94a3b8',
+};
+
 export function ScoreBadge({ card, size = 'sm' }: { card: Scorecard; size?: 'sm' | 'lg' }) {
   if (size === 'lg') {
+    const r = 40;
+    const len = 2 * Math.PI * r;
+    const pct = (card.score ?? 0) / 100;
     return (
-      <div className={cn('inline-flex flex-col items-center justify-center w-20 h-20 rounded-2xl ring-1', GRADE_STYLE[card.grade])}>
-        <span className="text-3xl font-extrabold leading-none">{card.grade === 'NEW' ? '–' : card.grade}</span>
-        <span className="text-[11px] font-bold mt-1">{card.score === null ? 'New' : `${card.score}/100`}</span>
+      <div className="relative w-24 h-24 flex-shrink-0" role="img" aria-label={card.score === null ? 'No score yet' : `Score ${card.score} out of 100, grade ${card.grade}`}>
+        <svg viewBox="0 0 100 100" className="w-24 h-24 -rotate-90">
+          <circle cx="50" cy="50" r={r} fill="none" stroke="#eef2f7" strokeWidth="9" />
+          <circle
+            cx="50" cy="50" r={r} fill="none" stroke={RING_COLOR[card.grade]} strokeWidth="9" strokeLinecap="round"
+            strokeDasharray={`${len * pct} ${len}`} style={{ transition: 'stroke-dasharray 0.6s ease' }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-3xl font-extrabold leading-none" style={{ color: RING_COLOR[card.grade] }}>{card.grade === 'NEW' ? '–' : card.grade}</span>
+          <span className="text-[11px] font-bold text-slate-500 mt-1">{card.score === null ? 'New' : `${card.score}/100`}</span>
+        </div>
       </div>
     );
   }
@@ -146,6 +166,16 @@ export function ScoreBadge({ card, size = 'sm' }: { card: Scorecard; size?: 'sm'
   );
 }
 
+const AVATAR_TONES = [
+  'from-sky-400 to-blue-600',
+  'from-violet-400 to-indigo-600',
+  'from-emerald-400 to-teal-600',
+  'from-amber-400 to-orange-500',
+  'from-pink-400 to-rose-500',
+  'from-cyan-400 to-sky-600',
+  'from-fuchsia-400 to-purple-600',
+];
+
 export function Avatar({ name }: { name: string }) {
   const initials = name
     .split(' ')
@@ -153,10 +183,42 @@ export function Avatar({ name }: { name: string }) {
     .slice(0, 2)
     .join('')
     .toUpperCase();
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   return (
-    <div className="w-10 h-10 rounded-full bg-brand-50 text-brand-700 flex items-center justify-center text-sm font-bold flex-shrink-0">
+    <div className={cn('w-10 h-10 rounded-full bg-gradient-to-br text-white flex items-center justify-center text-sm font-bold flex-shrink-0 shadow-sm ring-2 ring-white', AVATAR_TONES[h % AVATAR_TONES.length])}>
       {initials}
     </div>
+  );
+}
+
+const CHIP_TONES = {
+  brand: 'bg-brand-50 text-brand-600',
+  emerald: 'bg-emerald-50 text-emerald-600',
+  rose: 'bg-rose-50 text-rose-600',
+  amber: 'bg-amber-50 text-amber-600',
+  orange: 'bg-orange-50 text-orange-600',
+  violet: 'bg-violet-50 text-violet-600',
+  slate: 'bg-slate-100 text-slate-600',
+};
+export type Tone = keyof typeof CHIP_TONES;
+
+/** Small rounded square holding an icon, tinted by tone. */
+export function IconChip({ tone = 'brand', children, className }: { tone?: Tone; children: React.ReactNode; className?: string }) {
+  return <span className={cn('inline-flex items-center justify-center w-9 h-9 rounded-xl flex-shrink-0', CHIP_TONES[tone], className)}>{children}</span>;
+}
+
+/** Number tile: icon, label, big value, coloured note. */
+export function StatCard({ icon, tone, label, value, note }: { icon: React.ReactNode; tone: Tone; label: string; value: string; note?: string }) {
+  return (
+    <Card className="p-4 sm:p-5 h-full transition-shadow hover:shadow-md">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium text-slate-500">{label}</span>
+        <IconChip tone={tone}>{icon}</IconChip>
+      </div>
+      <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-2 tracking-tight">{value}</div>
+      {note && <div className={cn('text-xs font-semibold mt-1', CHIP_TONES[tone].split(' ')[1])}>{note}</div>}
+    </Card>
   );
 }
 
@@ -164,7 +226,7 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   return (
     <div className="flex items-end justify-between gap-4">
       <div>
-        <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">{title}</h2>
+        <h2 className="text-2xl sm:text-[28px] font-extrabold text-slate-900 tracking-tight">{title}</h2>
         {subtitle && <p className="text-sm text-slate-500 mt-1">{subtitle}</p>}
       </div>
       {action && <div className="flex-shrink-0 whitespace-nowrap">{action}</div>}
@@ -173,7 +235,12 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
 }
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div {...props} className={cn('bg-white rounded-2xl border border-slate-200 shadow-sm', className)} />;
+  return (
+    <div
+      {...props}
+      className={cn('bg-white rounded-2xl border border-slate-200/70 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.10)]', className)}
+    />
+  );
 }
 
 export function EmptyState({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) {

@@ -15,6 +15,24 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Dashboard backdrop: soft brand glow at the top */
+.app-bg {
+  background:
+    radial-gradient(1200px 420px at 70% -120px, rgba(59, 130, 246, 0.10), transparent 70%),
+    radial-gradient(900px 380px at 0% -80px, rgba(99, 102, 241, 0.08), transparent 70%),
+    #f6f8fb;
+}
+
+/* Gentle entrance for page content */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.fade-up { animation: fade-up 0.35s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .fade-up { animation: none; }
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

@@ -2,10 +2,10 @@
 
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, CalendarClock, Check, IndianRupee, UserPlus, CalendarPlus, Zap } from 'lucide-react';
-import { useStore, daysBetween, startOfToday, shortDate, dueLabel } from '@/lib/store';
+import { AlertTriangle, ArrowRight, CalendarClock, Check, IndianRupee, UserPlus, CalendarPlus, Zap, Wallet, RotateCw, Clock3, Sparkles } from 'lucide-react';
+import { useStore, daysBetween, startOfToday, shortDate, dueLabel, paidAmount, toISODate } from '@/lib/store';
 import { formatCurrency } from '@/lib/utils';
-import { Avatar, Card, StatusBadge, DueBadge } from '@/components/ui';
+import { Avatar, Card, StatusBadge, DueBadge, IconChip, StatCard } from '@/components/ui';
 import { DueRow } from '@/components/due-row';
 
 export default function HomePage() {
@@ -24,7 +24,7 @@ export default function HomePage() {
     const overdue = open.filter((d) => statusOf(d) === 'OVERDUE');
     const bounced = open.filter((d) => statusOf(d) === 'BOUNCED');
     const needsAction = open
-      .filter((d) => statusOf(d) === 'OVERDUE' || (statusOf(d) === 'DUE' && !planById(d.planId)?.mandate) || (d.promise && d.promise.date <= now.toISOString().slice(0, 10)))
+      .filter((d) => statusOf(d) === 'OVERDUE' || (statusOf(d) === 'DUE' && !planById(d.planId)?.mandate) || (d.promise && d.promise.date <= toISODate(now)))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
     const comingUp = dues
@@ -36,7 +36,15 @@ export default function HomePage() {
 
     const autopayToday = payments.filter((p) => p.method === 'UPI AutoPay' && new Date(p.date) >= today);
 
+    // This month's target: everything due this month, and how much of it is in.
+    const monthKey = toISODate(today).slice(0, 7);
+    const monthDues = dues.filter((d) => d.dueDate.slice(0, 7) === monthKey);
+    const monthTarget = monthDues.reduce((s, d) => s + d.amount, 0);
+    const monthIn = monthDues.reduce((s, d) => s + Math.min(d.amount, paidAmount(d)), 0);
+
     return {
+      monthTarget,
+      monthIn,
       today: sum(todayList),
       todayAuto: auto(todayList),
       todayCount: todayList.length,
@@ -57,15 +65,56 @@ export default function HomePage() {
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const isNew = customers.length === 0 || plans.length === 0;
 
+  const pct = stats.monthTarget ? Math.min(100, Math.round((stats.monthIn / stats.monthTarget) * 100)) : 0;
+  const autoPct = stats.month ? Math.round((stats.monthAuto / stats.month) * 100) : 0;
+  const monthName = now.toLocaleDateString('en-IN', { month: 'long' });
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">{greeting} 👋</h2>
-        <p className="text-sm text-slate-500 mt-1">
-          {stats.needsAction.length > 0
-            ? `${stats.needsAction.length} ${stats.needsAction.length === 1 ? 'payment needs' : 'payments need'} you. AutoPay is handling the rest.`
-            : 'Nothing needs you today. AutoPay is handling collections.'}
-        </p>
+      {/* Hero */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-700 text-white p-6 sm:p-8 shadow-xl shadow-indigo-600/20">
+        <div className="absolute -top-24 -right-16 w-72 h-72 rounded-full bg-white/10 blur-2xl" aria-hidden />
+        <div className="absolute -bottom-28 left-1/3 w-80 h-80 rounded-full bg-sky-400/20 blur-3xl" aria-hidden />
+        <div className="relative flex flex-col lg:flex-row lg:items-end gap-6">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-white/80">{greeting} 👋</p>
+            <p className="mt-3 text-sm text-white/70">Collected in {monthName}</p>
+            <div className="text-4xl sm:text-5xl font-extrabold tracking-tight mt-1">{formatCurrency(stats.month)}</div>
+            <div className="mt-5 max-w-md">
+              <div className="flex justify-between text-xs font-semibold text-white/80 mb-1.5">
+                <span>{pct}% of this month&apos;s dues collected</span>
+                <span>{formatCurrency(stats.monthTarget)}</span>
+              </div>
+              <div className="h-2.5 rounded-full bg-white/20 overflow-hidden">
+                <div className="h-full rounded-full bg-gradient-to-r from-sky-300 to-emerald-300" style={{ width: `${pct}%`, transition: 'width .6s ease' }} />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 mt-4 text-xs font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur">
+                <Zap className="w-3.5 h-3.5" /> {autoPct}% by AutoPay
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur">
+                <Sparkles className="w-3.5 h-3.5" />
+                {stats.needsAction.length > 0 ? `${stats.needsAction.length} need${stats.needsAction.length === 1 ? 's' : ''} you today` : 'Nothing needs you today'}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 lg:grid-cols-1 gap-2 lg:w-56">
+            {[
+              { label: 'Record payment', icon: IndianRupee, onClick: () => openSheet({ type: 'collect' }) },
+              { label: `Add ${cfg.customer.toLowerCase()}`, icon: UserPlus, onClick: () => openSheet({ type: 'customer' }) },
+              { label: 'New plan', icon: CalendarPlus, onClick: () => openSheet({ type: 'plan' }) },
+            ].map(({ label, icon: Icon, onClick }) => (
+              <button
+                key={label}
+                onClick={onClick}
+                className="flex flex-col lg:flex-row items-center gap-1.5 lg:gap-2.5 px-3 py-3 rounded-2xl bg-white/10 hover:bg-white/20 ring-1 ring-white/15 text-xs sm:text-sm font-semibold transition-colors"
+              >
+                <Icon className="w-5 h-5" /> {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {isNew && (
@@ -88,16 +137,20 @@ export default function HomePage() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Stat label="Received today" value={formatCurrency(stats.today)} note={`${formatCurrency(stats.todayAuto)} by AutoPay`} tone="emerald" />
-        <Stat label="This month" value={formatCurrency(stats.month)} note={`${stats.month ? Math.round((stats.monthAuto / stats.month) * 100) : 0}% by AutoPay`} tone="brand" />
-        <Stat label="Overdue" value={formatCurrency(stats.overdueTotal)} note={`${stats.overdue.length} to collect`} tone="rose" href="/dashboard/overdue" />
-        <Stat label="Bounced, retrying" value={formatCurrency(stats.bouncedTotal)} note={`${stats.bounced.length} AutoPay retries`} tone="amber" href="/dashboard/overdue" />
+        <StatCard icon={<Wallet className="w-5 h-5" />} tone="emerald" label="Received today" value={formatCurrency(stats.today)} note={`${formatCurrency(stats.todayAuto)} by AutoPay`} />
+        <Link href="/dashboard/overdue">
+          <StatCard icon={<AlertTriangle className="w-5 h-5" />} tone="rose" label="Overdue" value={formatCurrency(stats.overdueTotal)} note={`${stats.overdue.length} to collect`} />
+        </Link>
+        <Link href="/dashboard/overdue">
+          <StatCard icon={<RotateCw className="w-5 h-5" />} tone="orange" label="Bounced, retrying" value={formatCurrency(stats.bouncedTotal)} note={`${stats.bounced.length} AutoPay retries`} />
+        </Link>
+        <StatCard icon={<Clock3 className="w-5 h-5" />} tone="violet" label="Due in 7 days" value={formatCurrency(stats.comingUpTotal)} note={`${stats.comingUp.length} payments`} />
       </div>
 
       {/* Needs action */}
       <Card className="overflow-hidden">
-        <div className="flex items-center gap-2 px-5 pt-5 pb-3">
-          <AlertTriangle className="w-5 h-5 text-rose-500" />
+        <div className="flex items-center gap-3 px-5 pt-5 pb-3">
+          <IconChip tone="rose"><AlertTriangle className="w-5 h-5" /></IconChip>
           <h3 className="text-base font-bold text-slate-900">Needs your action</h3>
           <Link href="/dashboard/overdue" className="ml-auto text-sm font-semibold text-brand-700 inline-flex items-center gap-1">
             All follow-ups <ArrowRight className="w-4 h-4" />
@@ -117,8 +170,8 @@ export default function HomePage() {
       <div className="grid lg:grid-cols-2 gap-6">
         {/* AutoPay today */}
         <Card className="overflow-hidden">
-          <div className="flex items-center gap-2 px-5 pt-5 pb-3">
-            <Zap className="w-5 h-5 text-emerald-500" />
+          <div className="flex items-center gap-3 px-5 pt-5 pb-3">
+            <IconChip tone="emerald"><Zap className="w-5 h-5" /></IconChip>
             <h3 className="text-base font-bold text-slate-900">AutoPay today</h3>
             <span className="ml-auto text-xs font-bold text-slate-500 bg-slate-100 rounded-full px-2 py-0.5">{stats.autopayToday.length}</span>
           </div>
@@ -151,8 +204,8 @@ export default function HomePage() {
 
         {/* Coming up */}
         <Card className="overflow-hidden">
-          <div className="flex items-center gap-2 px-5 pt-5 pb-3">
-            <CalendarClock className="w-5 h-5 text-amber-500" />
+          <div className="flex items-center gap-3 px-5 pt-5 pb-3">
+            <IconChip tone="amber"><CalendarClock className="w-5 h-5" /></IconChip>
             <h3 className="text-base font-bold text-slate-900">Coming up this week</h3>
             <span className="ml-auto text-xs font-bold text-slate-500">{formatCurrency(stats.comingUpTotal)}</span>
           </div>
@@ -222,20 +275,3 @@ export default function HomePage() {
   );
 }
 
-const TONES = {
-  emerald: 'text-emerald-600',
-  brand: 'text-brand-600',
-  rose: 'text-rose-600',
-  amber: 'text-amber-600',
-};
-
-function Stat({ label, value, note, tone, href }: { label: string; value: string; note: string; tone: keyof typeof TONES; href?: string }) {
-  const body = (
-    <Card className={`p-4 sm:p-5 h-full ${href ? 'hover:border-slate-300' : ''}`}>
-      <div className="text-sm font-medium text-slate-500">{label}</div>
-      <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">{value}</div>
-      <div className={`text-xs font-semibold mt-1 ${TONES[tone]}`}>{note}</div>
-    </Card>
-  );
-  return href ? <Link href={href}>{body}</Link> : body;
-}

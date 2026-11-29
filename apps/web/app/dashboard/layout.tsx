@@ -81,53 +81,58 @@ function Shell({ children }: { children: React.ReactNode }) {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen app-bg flex">
       {/* ─── Desktop sidebar ─── */}
-      <aside className="hidden lg:flex lg:flex-col w-60 bg-white border-r border-slate-200 sticky top-0 h-screen print:!hidden">
-        <div className="h-16 flex items-center px-5 gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-brand-600 flex items-center justify-center text-white font-bold text-sm">CF</div>
+      <aside className="hidden lg:flex lg:flex-col w-64 bg-gradient-to-b from-[#0b1b3f] via-[#0d1f4a] to-[#111a3a] text-slate-300 sticky top-0 h-screen print:!hidden">
+        <div className="h-20 flex items-center px-5 gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-brand-600 flex items-center justify-center text-white font-extrabold text-sm shadow-lg shadow-brand-900/40">CF</div>
           <div className="min-w-0">
-            <div className="text-base font-extrabold text-slate-900 leading-tight">CollectFlow</div>
-            <div className="text-xs text-slate-500 truncate">{businessName}</div>
+            <div className="text-base font-extrabold text-white leading-tight tracking-tight">CollectFlow</div>
+            <div className="text-xs text-slate-400 truncate">{businessName}</div>
           </div>
         </div>
 
-        <div className="px-3 pt-2 pb-4">
+        <div className="px-4 pb-5">
           <button
             onClick={() => openSheet({ type: 'collect' })}
-            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold shadow-sm"
+            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-sky-400 to-brand-500 hover:from-sky-300 hover:to-brand-400 text-white text-sm font-bold shadow-lg shadow-brand-900/40 transition-colors"
           >
-            <IndianRupee className="w-4 h-4" /> Collect payment
+            <IndianRupee className="w-4 h-4" /> Record payment
           </button>
         </div>
 
-        <nav className="flex-1 px-3 space-y-1">
+        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
+          <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Collect</div>
           {[...MAIN_NAV, ...EXTRA_NAV].map(({ label, href, icon: Icon, ...rest }, i) => (
             <React.Fragment key={href}>
-              {i === MAIN_NAV.length && <div className="h-px bg-slate-100 my-3 mx-2" />}
+              {i === MAIN_NAV.length && <div className="px-3 pt-5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Manage</div>}
               <Link
                 href={href}
                 className={cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors',
-                  isActive(href) ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                  'relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors',
+                  isActive(href) ? 'bg-white/10 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white',
                 )}
               >
-                <Icon className="w-5 h-5 flex-shrink-0" />
+                {isActive(href) && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-sky-400" />}
+                <Icon className={cn('w-5 h-5 flex-shrink-0', isActive(href) && 'text-sky-300')} />
                 {label}
                 {'badge' in rest && !!rest.badge && (
-                  <span className="ml-auto text-[11px] font-bold text-white bg-rose-500 rounded-full px-1.5 min-w-[1.25rem] text-center">{rest.badge as number}</span>
+                  <span className="ml-auto text-[11px] font-bold text-white bg-rose-500 rounded-full px-1.5 min-w-[1.25rem] text-center shadow shadow-rose-900/40">{rest.badge as number}</span>
                 )}
               </Link>
             </React.Fragment>
           ))}
         </nav>
 
-        <div className="p-4 border-t border-slate-100 flex items-center justify-between">
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-900 truncate">{user?.name || 'Admin'}</div>
-            <div className="text-xs text-slate-500">+91 {user?.phone}</div>
+        <div className="m-3 p-3 rounded-2xl bg-white/5 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-300 to-orange-500 text-white text-xs font-bold flex items-center justify-center">
+            {(user?.name || 'A').split(' ').map((p: string) => p[0]).slice(0, 2).join('')}
           </div>
-          <button onClick={signOut} title="Sign out" className="p-2 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold text-white truncate">{user?.name || 'Admin'}</div>
+            <div className="text-xs text-slate-400">+91 {user?.phone}</div>
+          </div>
+          <button onClick={signOut} title="Sign out" className="p-2 rounded-lg text-slate-400 hover:bg-white/10 hover:text-rose-300">
             <LogOut className="w-5 h-5" />
           </button>
         </div>
@@ -135,9 +140,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       {/* ─── Main ─── */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 lg:h-16 bg-white/90 backdrop-blur border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
+        <header className="h-14 lg:h-16 bg-white/70 backdrop-blur-xl border-b border-slate-200/70 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2 lg:hidden">
-            <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center text-white font-bold text-xs">CF</div>
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-400 to-brand-600 flex items-center justify-center text-white font-extrabold text-xs">CF</div>
             <span className="text-sm font-bold text-slate-900 truncate max-w-[50vw]">{businessName}</span>
           </div>
           <div className="hidden lg:block text-sm text-slate-500">
@@ -206,7 +211,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 pb-28 lg:pb-8 max-w-6xl mx-auto w-full">{children}</main>
+        <main key={pathname} className="fade-up flex-1 p-4 sm:p-8 pb-28 lg:pb-8 max-w-6xl mx-auto w-full">{children}</main>
       </div>
 
       {/* ─── Mobile bottom tab bar ─── */}
@@ -219,7 +224,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <button
               onClick={() => openSheet({ type: 'collect' })}
               aria-label="Collect payment"
-              className="-mt-6 w-14 h-14 rounded-full bg-brand-600 text-white shadow-lg shadow-brand-600/30 flex items-center justify-center ring-4 ring-white"
+              className="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-white shadow-lg shadow-brand-600/40 flex items-center justify-center ring-4 ring-white"
             >
               <IndianRupee className="w-6 h-6" />
             </button>
