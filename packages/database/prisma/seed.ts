@@ -50,12 +50,17 @@ async function main() {
     },
   });
 
-  // --- Super Admin ---
-  await prisma.user.upsert({
-    where: { phone: '9999999999' },
-    update: {},
-    create: { phone: '9999999999', email: 'admin@collectflow.in', name: 'Super Admin', role: 'SUPER_ADMIN' },
-  });
+  // --- Super Admin: your own mobile number, so the login OTP reaches you ---
+  const adminPhone = process.env.SUPER_ADMIN_PHONE?.trim();
+  if (adminPhone && /^[6-9]\d{9}$/.test(adminPhone)) {
+    await prisma.user.upsert({
+      where: { phone: adminPhone },
+      update: { role: 'SUPER_ADMIN', isActive: true },
+      create: { phone: adminPhone, name: 'Super Admin', role: 'SUPER_ADMIN' },
+    });
+  } else {
+    console.warn('SUPER_ADMIN_PHONE not set (10-digit mobile). Skipping super admin.');
+  }
 
   // --- Demo Businesses ---
   const demoBiz = [
@@ -132,7 +137,7 @@ async function main() {
   }
 
   console.log('Demo data seeded!');
-  console.log('Super Admin login: phone=9999999999 (OTP shown in dev console)');
+  if (adminPhone) console.log(`Super Admin login: phone=${adminPhone} (OTP by SMS, or in the API log when SMS_PROVIDER=console)`);
   demoBiz.forEach(b => console.log(`  Business: ${b.name} — phone: ${b.phone}`));
 }
 

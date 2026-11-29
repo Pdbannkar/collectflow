@@ -3,10 +3,10 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { OtpService } from './otp.service';
 import { SendOtpDto, VerifyOtpDto } from './dto/auth.dto';
-import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class AuthService {
@@ -22,30 +22,42 @@ export class AuthService {
   async sendOtp(dto: SendOtpDto) {
     const { phone, purpose } = dto;
 
-    // Rate limit: max 3 OTPs per minute
-    const recent = await this.prisma.otpToken.count({
-      where: { phone, purpose, createdAt: { gte: new Date(Date.now() - 60000) } },
-    });
-    if (recent >= 3) throw new BadRequestException('Too many OTP requests. Wait 1 minute.');
+    // Fail early (and without storing anything) if SMS can't be delivered.
+    this.otpSvc.assertCanSend();
 
-    // Invalidate old OTPs
+    const user = await this.prisma.user.findUnique({ where: { phone } });
+    if (purpose === 'login' && (!user || !user.isActive)) {
+      throw new BadRequestException('No account found for this number. Please register first.');
+    }
+
+    // Rate limits per phone: 3 a minute, 10 an hour.
+    const [lastMinute, lastHour] = await Promise.all([
+      this.prisma.otpToken.count({ where: { phone, createdAt: { gte: new Date(Date.now() - 60_000) } } }),
+      this.prisma.otpToken.count({ where: { phone, createdAt: { gte: new Date(Date.now() - 3_600_000) } } }),
+    ]);
+    if (lastMinute >= 3) throw new BadRequestException('Too many OTP requests. Please wait a minute.');
+    if (lastHour >= 10) throw new BadRequestException('Too many OTP requests. Please try again in an hour.');
+
+    // Invalidate earlier unused OTPs
     await this.prisma.otpToken.updateMany({
       where: { phone, purpose, verified: false },
       data: { expiresAt: new Date() },
     });
 
     const otp = this.otpSvc.generateOtp();
-    const expiresAt = new Date(Date.now() + this.cfg.get<number>('OTP_EXPIRES_MINUTES', 10) * 60000);
-    const user = await this.prisma.user.findUnique({ where: { phone } });
+    const minutes = Number(this.cfg.get('OTP_EXPIRES_MINUTES', 10));
+    const expiresAt = new Date(Date.now() + minutes * 60_000);
 
-    await this.prisma.otpToken.create({ data: { phone, otp, purpose, expiresAt, userId: user?.id } });
+    await this.prisma.otpToken.create({
+      data: { phone, otp: this.otpSvc.hash(phone, otp), purpose, expiresAt, userId: user?.id },
+    });
     await this.otpSvc.sendOtp(phone, otp);
 
-    this.logger.log(`OTP sent [${purpose}] to ${phone.slice(0,6)}XXXX`);
+    this.logger.log(`OTP sent [${purpose}] to ${phone.slice(0, 4)}XXXXXX`);
     return {
       message: 'OTP sent successfully',
-      expiresIn: this.cfg.get<number>('OTP_EXPIRES_MINUTES', 10) * 60,
-      ...(this.cfg.get('NODE_ENV') === 'development' ? { otp } : {}),
+      expiresIn: minutes * 60,
+      ...(this.otpSvc.exposeInResponse ? { otp } : {}),
     };
   }
 
@@ -58,31 +70,36 @@ export class AuthService {
     });
     if (!record) throw new UnauthorizedException('OTP expired or not found. Request a new one.');
 
-    const maxAttempts = this.cfg.get<number>('OTP_MAX_ATTEMPTS', 5);
+    const maxAttempts = Number(this.cfg.get('OTP_MAX_ATTEMPTS', 5));
     if (record.attempts >= maxAttempts) {
       await this.prisma.otpToken.update({ where: { id: record.id }, data: { expiresAt: new Date() } });
-      throw new UnauthorizedException('Too many failed attempts. Request a new OTP.');
+      throw new UnauthorizedException('Too many wrong attempts. Request a new OTP.');
     }
 
     await this.prisma.otpToken.update({ where: { id: record.id }, data: { attempts: { increment: 1 } } });
-    if (record.otp !== otp) throw new UnauthorizedException('Invalid OTP.');
+    if (!this.otpSvc.matches(phone, otp, record.otp)) throw new UnauthorizedException('Wrong OTP. Please check and try again.');
 
-    await this.prisma.otpToken.update({ where: { id: record.id }, data: { verified: true } });
+    await this.prisma.otpToken.update({ where: { id: record.id }, data: { verified: true, expiresAt: new Date() } });
 
     let user = await this.prisma.user.findUnique({ where: { phone } });
     if (!user && purpose === 'register') {
       user = await this.prisma.user.create({ data: { phone, role: 'BUSINESS_OWNER' } });
     } else if (!user) {
-      throw new UnauthorizedException('User not found. Please register first.');
+      throw new UnauthorizedException('No account found for this number. Please register first.');
     }
+    if (!user.isActive) throw new UnauthorizedException('This account is disabled. Contact support.');
 
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    return this.session(user.id);
+  }
 
+  /** User profile + fresh token pair. Used after OTP login and after registering a business. */
+  async session(userId: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const membership = await this.prisma.businessMember.findFirst({
       where: { userId: user.id, isActive: true },
-      include: { business: { select: { id: true, name: true, status: true } } },
+      include: { business: { select: { id: true, name: true, status: true, category: true } } },
     });
-
     const tokens = await this.generateTokens(user, membership?.businessId);
     return {
       user: {
@@ -95,19 +112,25 @@ export class AuthService {
     };
   }
 
-  private async generateTokens(user: any, businessId?: string | null) {
+  private async generateTokens(user: { id: string; phone: string; role: string }, businessId?: string | null) {
     const payload = { sub: user.id, phone: user.phone, role: user.role, businessId: businessId || null };
     const accessToken = this.jwt.sign(payload);
-    const refreshToken = uuidv4();
+    const refreshToken = randomBytes(48).toString('base64url');
     await this.prisma.refreshToken.create({
       data: { userId: user.id, token: refreshToken, expiresAt: new Date(Date.now() + 30 * 864e5) },
     });
     return { accessToken, refreshToken };
   }
 
+  /** Refresh tokens are single use: the old one is deleted when a new pair is issued. */
   async refreshToken(token: string) {
     const rec = await this.prisma.refreshToken.findUnique({ where: { token }, include: { user: true } });
-    if (!rec || rec.expiresAt < new Date()) throw new UnauthorizedException('Invalid or expired refresh token.');
+    if (!rec || rec.expiresAt < new Date() || !rec.user.isActive) {
+      if (rec) await this.prisma.refreshToken.delete({ where: { id: rec.id } }).catch(() => undefined);
+      throw new UnauthorizedException('Session expired. Please log in again.');
+    }
+    const deleted = await this.prisma.refreshToken.deleteMany({ where: { id: rec.id } });
+    if (deleted.count === 0) throw new UnauthorizedException('Session expired. Please log in again.');
     const membership = await this.prisma.businessMember.findFirst({ where: { userId: rec.user.id, isActive: true } });
     return this.generateTokens(rec.user, membership?.businessId);
   }

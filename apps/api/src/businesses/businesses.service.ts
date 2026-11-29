@@ -30,6 +30,10 @@ export class BusinessesService {
       data: { businessId: business.id, userId: ownerId, role: 'OWNER' },
     });
 
+    if (data.ownerName && String(data.ownerName).trim()) {
+      await this.prisma.user.update({ where: { id: ownerId }, data: { name: String(data.ownerName).trim().slice(0, 100) } });
+    }
+
     const freePlan = await this.prisma.subscriptionPlan.findFirst({ where: { tier: 'FREE_TRIAL' } });
     if (freePlan) {
       const trialEnd = new Date(Date.now() + freePlan.trialDays * 864e5);

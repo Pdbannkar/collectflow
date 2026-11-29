@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Home, Users, CalendarClock, Receipt, BarChart3, Settings, LogOut, Bell, BellRing,
-  Plus, IndianRupee, UserPlus, CalendarPlus, CheckCircle2, MoreHorizontal, X,
+  Plus, IndianRupee, UserPlus, CalendarPlus, CheckCircle2, MoreHorizontal, X, Sparkles,
 } from 'lucide-react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { GlobalSheets } from '@/components/sheets';
 import { cn } from '@/lib/utils';
+import { AuthGate, useSession } from '@/components/auth-gate';
+import { logout } from '@/lib/auth';
 
 const EXTRA_NAV = [
   { label: 'Reports', href: '/dashboard/reports', icon: BarChart3 },
@@ -18,9 +20,30 @@ const EXTRA_NAV = [
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <StoreProvider>
-      <Shell>{children}</Shell>
-    </StoreProvider>
+    <AuthGate area="business">
+      <StoreProvider>
+        <Shell>{children}</Shell>
+      </StoreProvider>
+    </AuthGate>
+  );
+}
+
+/** Tells people plainly that the numbers on screen are sample data. */
+function SampleDataBanner({ demo }: { demo: boolean }) {
+  return (
+    <div className="print:hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-xs sm:text-sm px-4 sm:px-8 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Sparkles className="w-4 h-4 text-amber-600 flex-shrink-0" />
+      {demo ? (
+        <>
+          <span><strong>Demo mode:</strong> everything here is sample data stored only in this browser.</span>
+          <Link href="/register" className="font-bold underline">Create your free account →</Link>
+        </>
+      ) : (
+        <span>
+          <strong>Preview:</strong> your account is ready. Collection screens show sample data until PayU AutoPay goes live for your business.
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -28,7 +51,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { openSheet, toast, showToast, cfg, settings, openDues, statusOf, alerts } = useStore();
-  const [user, setUser] = useState<any>(null);
+  const { user, demo } = useSession();
   const [moreOpen, setMoreOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -55,24 +78,19 @@ function Shell({ children }: { children: React.ReactNode }) {
   ];
 
   useEffect(() => {
-    const stored = localStorage.getItem('collectflow_user');
-    setUser(stored ? JSON.parse(stored) : { name: 'Rajesh Sharma', phone: '9800000001', business: { name: 'Sunrise Public School' } });
-  }, []);
-
-  useEffect(() => {
     setMoreOpen(false);
     setNewMenuOpen(false);
     setBellOpen(false);
   }, [pathname]);
 
-  const signOut = () => {
-    localStorage.removeItem('collectflow_token');
-    localStorage.removeItem('collectflow_user');
+  const signOut = async () => {
+    await logout();
     router.push('/login');
   };
 
   const isActive = (href: string) => (href === '/dashboard' ? pathname === href : pathname.startsWith(href));
-  const businessName = settings.businessName || user?.business?.name || 'My Business';
+  const businessName = (!demo && user?.business?.name) || settings.businessName || 'My Business';
+  const displayName = demo ? 'Demo user' : user?.name || 'Owner';
 
   const quickActions = [
     { label: 'Record payment', desc: 'Cash, UPI, bank transfer or cheque', icon: IndianRupee, onClick: () => openSheet({ type: 'collect' }) },
@@ -126,11 +144,11 @@ function Shell({ children }: { children: React.ReactNode }) {
 
         <div className="m-3 p-3 rounded-2xl bg-white/5 flex items-center gap-3">
           <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-300 to-orange-500 text-white text-xs font-bold flex items-center justify-center">
-            {(user?.name || 'A').split(' ').map((p: string) => p[0]).slice(0, 2).join('')}
+            {displayName.split(' ').map((p: string) => p[0]).slice(0, 2).join('')}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold text-white truncate">{user?.name || 'Admin'}</div>
-            <div className="text-xs text-slate-400">+91 {user?.phone}</div>
+            <div className="text-sm font-semibold text-white truncate">{displayName}</div>
+            <div className="text-xs text-slate-400">{demo ? 'Sample data' : `+91 ${user?.phone ?? ''}`}</div>
           </div>
           <button onClick={signOut} title="Sign out" className="p-2 rounded-lg text-slate-400 hover:bg-white/10 hover:text-rose-300">
             <LogOut className="w-5 h-5" />
@@ -140,6 +158,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       {/* ─── Main ─── */}
       <div className="flex-1 flex flex-col min-w-0">
+        <SampleDataBanner demo={demo} />
         <header className="h-14 lg:h-16 bg-white/70 backdrop-blur-xl border-b border-slate-200/70 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2 lg:hidden">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-400 to-brand-600 flex items-center justify-center text-white font-extrabold text-xs">CF</div>

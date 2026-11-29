@@ -7,15 +7,23 @@ import {
   ShieldAlert, Building2, Users, CreditCard, Settings,
   LogOut, CheckCircle2, AlertTriangle, BarChart3, ArrowLeft
 } from 'lucide-react';
+import { AuthGate } from '@/components/auth-gate';
+import { logout } from '@/lib/auth';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthGate area="admin">
+      <AdminShell>{children}</AdminShell>
+    </AuthGate>
+  );
+}
+
+function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const handleSignOut = () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('collectflow_user');
-    }
+  const handleSignOut = async () => {
+    await logout();
     router.push('/login');
   };
 

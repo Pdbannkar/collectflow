@@ -10,6 +10,7 @@ import {
   AlertTriangle, FileText, Info, Coffee, MapPin, Receipt
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { AuthGate } from '@/components/auth-gate';
 
 interface InstitutionProfile {
   id: string;
@@ -297,6 +298,14 @@ const INSTITUTIONS: InstitutionProfile[] = [
 ];
 
 export default function CustomerPortalPage() {
+  return (
+    <AuthGate area="portal">
+      <CustomerPortal />
+    </AuthGate>
+  );
+}
+
+function CustomerPortal() {
   const [selectedInstId, setSelectedInstId] = useState<string>('inst-school');
   const [selectedTab, setSelectedTab] = useState<'plan' | 'history' | 'support'>('plan');
   const [paidToast, setPaidToast] = useState<string>('');

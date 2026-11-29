@@ -14,13 +14,17 @@ async function bootstrap() {
 
   app.use(helmet());
   app.use(compression());
-  app.enableCors({
-    origin: (origin, callback) => {
-      // Allow all origins (Vercel, custom domain, localhost) in production
-      callback(null, true);
-    },
-    credentials: true,
-  });
+  // The web app reaches the API through its own /api rewrite (server to server), so browsers
+  // only need CORS for origins listed in CORS_ORIGINS (comma separated).
+  const allowed = (cfg.get<string>('CORS_ORIGINS') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (cfg.get('NODE_ENV') !== 'production') allowed.push('http://localhost:3000', 'http://localhost:3010');
+  app.enableCors({ origin: allowed, credentials: false });
+  // Render sits behind a proxy (and Vercel's /api rewrite adds another hop). Set
+  // TRUST_PROXY_HOPS so rate limits see the real client IP instead of the proxy's.
+  app.getHttpAdapter().getInstance().set('trust proxy', Number(cfg.get('TRUST_PROXY_HOPS', 1)));
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(new AllExceptionsFilter());

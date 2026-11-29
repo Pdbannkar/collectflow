@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -9,12 +9,19 @@ import {
   Check, Sparkles, Building2, MapPin, Mail, Phone, User, AlertCircle
 } from 'lucide-react';
 import { verifyPanAutomatically, validatePanFormat, PanVerificationResult } from '@/lib/pan-verification';
+import { api, publicApi, saveSession, currentUser, homeFor } from '@/lib/auth';
 
 export default function RegisterPage() {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
+
+  // Phone verification (step 1)
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [devOtp, setDevOtp] = useState('');
+  const [phoneVerified, setPhoneVerified] = useState(false);
 
   // PAN Verification State
   const [panInput, setPanInput] = useState<string>('');
@@ -27,7 +34,6 @@ export default function RegisterPage() {
     // Step 1: Owner & Auth
     ownerName: '',
     phone: '',
-    otp: '123456',
     // Step 2: Business Details
     businessName: '',
     category: 'SCHOOL',
@@ -82,6 +88,51 @@ export default function RegisterPage() {
     }
   };
 
+  // Signed in already (e.g. verified the phone earlier but didn't finish)? Skip to step 2.
+  useEffect(() => {
+    currentUser().then((u) => {
+      if (!u) return;
+      if (u.businessId) return router.replace(homeFor(u));
+      setFormData((prev) => ({ ...prev, phone: u.phone, ownerName: prev.ownerName || u.name || '' }));
+      setPhoneVerified(true);
+      setCurrentStep(2);
+    });
+  }, [router]);
+
+  const sendOtp = async () => {
+    const cleanPhone = formData.phone.replace(/\D/g, '');
+    setLoading(true);
+    try {
+      const data = await publicApi<{ otp?: string }>('/auth/otp/send', { phone: cleanPhone, purpose: 'register' });
+      setDevOtp(data?.otp ?? '');
+      setOtpSent(true);
+      setOtp('');
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Could not send the OTP. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyPhone = async () => {
+    const cleanPhone = formData.phone.replace(/\D/g, '');
+    setLoading(true);
+    try {
+      const data = await publicApi('/auth/otp/verify', { phone: cleanPhone, otp, purpose: 'register' });
+      saveSession(data);
+      if (data.user?.businessId) {
+        router.push(homeFor(data.user));
+        return;
+      }
+      setPhoneVerified(true);
+      setCurrentStep(2);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Wrong OTP. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
@@ -91,11 +142,17 @@ export default function RegisterPage() {
         setErrorMessage('Please enter your full name.');
         return;
       }
-      if (formData.phone.replace(/\D/g, '').length !== 10) {
+      if (!/^[6-9]\d{9}$/.test(formData.phone.replace(/\D/g, ''))) {
         setErrorMessage('Please enter a valid 10-digit mobile number.');
         return;
       }
-      setCurrentStep(2);
+      if (phoneVerified) return setCurrentStep(2);
+      if (!otpSent) return void sendOtp();
+      if (otp.length !== 6) {
+        setErrorMessage('Please enter the 6-digit code we sent you.');
+        return;
+      }
+      void verifyPhone();
     } else if (currentStep === 2) {
       if (!formData.businessName.trim()) {
         setErrorMessage('Please enter your business or institution name.');
@@ -120,61 +177,35 @@ export default function RegisterPage() {
     setErrorMessage('');
 
     try {
-      const cleanPhone = formData.phone.replace(/\D/g, '');
-      
-      // Attempt backend API registration
-      const res = await fetch('/api/businesses/register', {
+      const data = await api('/businesses/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: formData.businessName,
+        json: {
+          name: formData.businessName.trim(),
           category: formData.category,
-          ownerName: formData.ownerName,
-          phone: cleanPhone,
-          email: formData.email,
-          address: formData.address || 'Commercial Area',
-          city: formData.city,
-          state: formData.state,
-          pinCode: formData.pinCode || '400001',
-          gstin: formData.gstin || undefined,
-        }),
+          ownerName: formData.ownerName.trim(),
+          phone: formData.phone.replace(/\D/g, ''),
+          email: formData.email.trim(),
+          address: formData.address.trim(),
+          city: formData.city.trim(),
+          state: formData.state.trim(),
+          pinCode: formData.pinCode.trim(),
+          gstin: formData.gstin.trim() || undefined,
+          pan: panResult?.valid ? panInput.trim().toUpperCase() : undefined,
+        },
       });
-
-      // Save user session in localStorage
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(
-          'collectflow_user',
-          JSON.stringify({
-            id: 'usr_' + Date.now(),
-            name: formData.ownerName,
-            phone: cleanPhone,
-            role: 'BUSINESS_OWNER',
-            businessId: 'biz_' + Date.now(),
-            business: {
-              name: formData.businessName,
-              category: formData.category,
-              status: 'APPROVED',
-            },
-          })
-        );
-      }
-
-      // Success! Route directly into the business owner dashboard
+      saveSession(data);
       router.push('/dashboard');
     } catch (err: any) {
-      // Fallback demo redirect
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(
-          'collectflow_user',
-          JSON.stringify({
-            name: formData.ownerName,
-            phone: formData.phone,
-            role: 'BUSINESS_OWNER',
-            business: { name: formData.businessName, status: 'APPROVED' },
-          })
-        );
+      if (err?.status === 401) {
+        setPhoneVerified(false);
+        setOtpSent(false);
+        setCurrentStep(1);
+        setErrorMessage('Your session expired. Please verify your mobile number again.');
+      } else if (err?.status === 409) {
+        setErrorMessage('This number already has a business registered. Please sign in instead.');
+      } else {
+        setErrorMessage(err.message || 'Could not register your business. Please try again.');
       }
-      router.push('/dashboard');
     } finally {
       setLoading(false);
     }
@@ -293,24 +324,64 @@ export default function RegisterPage() {
                       </div>
                       <input
                         type="tel"
+                        inputMode="numeric"
                         value={formData.phone}
                         onChange={(e) => handleFieldChange('phone', e.target.value.replace(/\D/g, '').slice(0, 10))}
                         placeholder="98765 43210"
                         maxLength={10}
-                        className="w-full px-3.5 py-3 text-slate-900 text-sm focus:outline-none font-medium"
+                        disabled={otpSent || phoneVerified}
+                        className="w-full px-3.5 py-3 text-slate-900 text-sm focus:outline-none font-medium disabled:bg-slate-50 disabled:text-slate-500"
                         required
                       />
+                      {phoneVerified && (
+                        <span className="pr-3.5 text-emerald-600 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap">
+                          <CheckCircle2 className="w-4 h-4" /> Verified
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-1">This number will act as your Super Administrator login ID.</p>
+                    <p className="text-[11px] text-slate-500 mt-1">You&apos;ll sign in with this number.</p>
                   </div>
+
+                  {otpSent && !phoneVerified && (
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <label htmlFor="reg-otp" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                          6-digit code sent by SMS *
+                        </label>
+                        <button type="button" onClick={() => { setOtpSent(false); setOtp(''); setDevOtp(''); }} className="text-xs font-semibold text-brand-600 hover:underline">
+                          Change number
+                        </button>
+                      </div>
+                      <input
+                        id="reg-otp"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={otp}
+                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="••••••"
+                        autoFocus
+                        className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-center text-xl tracking-[0.5em] font-mono font-bold focus:border-brand-600 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
+                      />
+                      {devOtp && (
+                        <p className="text-xs text-amber-800 mt-1.5">Local development only: your code is <strong className="font-mono">{devOtp}</strong></p>
+                      )}
+                      <button type="button" onClick={() => void sendOtp()} disabled={loading} className="text-xs font-semibold text-brand-600 hover:underline mt-1.5">
+                        Resend code
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-4">
                   <button
                     type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl text-sm font-bold text-white bg-brand-600 hover:bg-brand-700 shadow-md shadow-brand-600/25 transition-all"
+                    disabled={loading}
+                    className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-6 rounded-xl text-sm font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-60 shadow-md shadow-brand-600/25 transition-all"
                   >
-                    Continue to Business Profile <ArrowRight className="w-4 h-4" />
+                    {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : null}
+                    {phoneVerified ? 'Continue to business profile' : otpSent ? 'Verify & continue' : 'Send OTP to verify number'}
+                    {!loading && <ArrowRight className="w-4 h-4" />}
                   </button>
                 </div>
               </div>

@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { OtpService } from './otp.service';
+import { jwtSecret } from './jwt-secret';
 
 @Module({
   imports: [
@@ -13,8 +14,8 @@ import { OtpService } from './otp.service';
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (cfg: ConfigService) => ({
-        secret: cfg.get('JWT_SECRET', 'dev-secret-change-in-production'),
-        signOptions: { expiresIn: cfg.get('JWT_EXPIRES_IN', '7d') },
+        secret: jwtSecret(cfg),
+        signOptions: { expiresIn: cfg.get('JWT_EXPIRES_IN', '1h') },
       }),
     }),
   ],
