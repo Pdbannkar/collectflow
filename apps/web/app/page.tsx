@@ -897,7 +897,7 @@ export default function MarketingLandingPage() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 pt-6 border-t border-slate-900 text-center text-slate-500 text-[11px]">
-          © {new Date().getFullYear()} CollectFlow Technologies India. All rights reserved. Not a banking company or NBFC.
+          © {new Date().getFullYear()} CollectFlow by Unicorn Techlabs. All rights reserved. Not a banking company or NBFC.
         </div>
       </footer>
     </div>
