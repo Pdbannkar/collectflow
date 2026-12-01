@@ -58,6 +58,17 @@ function AdminShell({ children }: { children: React.ReactNode }) {
               Businesses & KYC
             </Link>
             <Link
+              href="/admin/complaints"
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all ${
+                pathname === '/admin/complaints'
+                  ? 'bg-amber-500 text-slate-950 font-bold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <AlertTriangle className="w-4 h-4" />
+              Customer complaints
+            </Link>
+            <Link
               href="/dashboard"
               className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-all"
             >

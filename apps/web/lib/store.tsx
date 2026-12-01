@@ -7,6 +7,8 @@ import {
   addPeriods, daysBetween, simulateDebit, nextAttemptAt, paidAmount, MAX_ATTEMPTS, canDebit, isNonPeak,
 } from './engine';
 import { INDUSTRIES, IndustryConfig, Industry, SAMPLE } from './industry';
+import { newStatusToken } from './status-view';
+import type { NotifyEvent, SentMessage } from './engine';
 
 export * from './engine';
 export { INDUSTRIES } from './industry';
@@ -107,6 +109,7 @@ export function seed(industry: Industry, now = new Date()): Data {
             activeSince: createdAt.toISOString(),
           }
         : null,
+      statusToken: newStatusToken(),
     };
   });
 
@@ -197,6 +200,9 @@ interface StoreValue extends Data {
   waiveLateFee: (dueId: string) => void;
   sendPaymentLink: (dueId: string) => void;
   remind: (customerId: string) => void;
+  /** Stops the old status link working and makes a new one */
+  rotateStatusLink: (planId: string) => void;
+  logMessage: (m: { customerId: string; planId?: string; event: NotifyEvent; via: SentMessage['via'] }) => void;
   updateSettings: (s: Partial<Settings>) => void;
   loadSample: (industry: Industry) => void;
   resetDemo: () => void;
@@ -209,7 +215,13 @@ interface StoreValue extends Data {
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
-const STORAGE_KEY = 'collectflow_demo_v3';
+export const STORAGE_KEY = 'collectflow_demo_v3';
+
+/** Data saved before status links existed gets a token for every plan. */
+export function migrate(d: Data): Data {
+  if (d.plans.every((p) => p.statusToken) && d.messages) return d;
+  return { ...d, messages: d.messages ?? [], plans: d.plans.map((p) => (p.statusToken ? p : { ...p, statusToken: newStatusToken() })) };
+}
 
 function initialIndustry(): Industry {
   return 'EDUCATION';
@@ -226,7 +238,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setData(JSON.parse(raw));
+      if (raw) setData(migrate(JSON.parse(raw)));
+      else setData((d) => migrate(d));
     } catch {}
     setLoaded(true);
   }, []);
@@ -314,6 +327,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ...p,
           id: uid('P'),
           status: 'ACTIVE',
+          statusToken: newStatusToken(),
           mandate: autopay
             ? { status: 'PENDING', locked: cfg.lockedMandate, umrn: `PAYU${Date.now().toString().slice(-8)}`, createdAt: new Date().toISOString() }
             : null,
@@ -417,6 +431,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
 
       remind: (customerId) => showToast(`Reminder sent to ${name(customerId)} on WhatsApp.`),
+
+      rotateStatusLink: (planId) => {
+        setData((d) => ({ ...d, plans: d.plans.map((p) => (p.id === planId ? { ...p, statusToken: newStatusToken() } : p)) }));
+        showToast('New status link created. The old link no longer works.');
+      },
+
+      logMessage: (m) =>
+        setData((d) => ({ ...d, messages: [{ ...m, id: uid('M'), at: new Date().toISOString() }, ...(d.messages ?? [])] })),
 
       updateSettings: (patch) => setData((d) => ({ ...d, settings: { ...d.settings, ...patch } })),
 

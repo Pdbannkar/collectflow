@@ -16,6 +16,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { AdminModule } from './admin/admin.module';
 import { SupportModule } from './support/support.module';
+import { PublicStatusModule } from './public-status/public-status.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { SupportModule } from './support/support.module';
     SubscriptionsModule,
     AdminModule,
     SupportModule,
+    PublicStatusModule,
   ],
   // Applies the rate limits (and the stricter @Throttle limits on OTP routes) to every request.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

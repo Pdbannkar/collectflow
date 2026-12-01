@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   ArrowLeft, ChevronDown, Lock, MessageCircle, Phone, Printer, ShieldCheck, Lightbulb, Zap, Plus,
+  Link2, Copy, ExternalLink, RefreshCw, Send,
 } from 'lucide-react';
+import { messageLog, statusUrl, EVENT_LABEL, LogEntry } from '@/lib/status-view';
 import {
   useStore, Plan, Due, FREQ_LABEL, paidHow, paidOn, shortDate, lateFeeFor, daysLate, nextAttemptAt,
 } from '@/lib/store';
@@ -129,6 +131,8 @@ export default function CustomerPage() {
         myPlans.map((p) => <PlanStatement key={p.id} plan={p} dues={dues.filter((d) => d.planId === p.id)} />)
       )}
 
+      {myPlans.length > 0 && <MessageLog customerId={c.id} />}
+
       {myOneTimes.length > 0 && (
         <Card className="overflow-hidden">
           <h3 className="px-5 pt-5 pb-3 text-base font-bold text-slate-900">Other payments</h3>
@@ -150,6 +154,102 @@ export default function CustomerPage() {
         Statement generated on {now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} by CollectFlow for {settings.businessName}.
       </p>
     </div>
+  );
+}
+
+function StatusLinkBar({ plan }: { plan: Plan }) {
+  const { customerById, settings, showToast, logMessage, rotateStatusLink } = useStore();
+  const c = customerById(plan.customerId);
+  if (!plan.statusToken || !c) return null;
+  const url = statusUrl(plan.statusToken);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Status link copied.');
+    } catch {
+      window.prompt('Copy this link', url);
+    }
+  };
+  // Free: opens WhatsApp on your own phone/computer with the message ready to send.
+  const text =
+    `Hello ${c.name.split(' ')[0]},\n\nHere is the payment status of your plan ${plan.name} with ${settings.businessName || 'us'}. ` +
+    `Tap the link to see paid, upcoming and overdue instalments:\n${url}`;
+  const send = () => {
+    logMessage({ customerId: c.id, planId: plan.id, event: 'STATUS_LINK', via: 'WhatsApp (your phone)' });
+    window.open(`https://wa.me/91${c.phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  };
+  const rotate = () => {
+    if (window.confirm('Make a new link? The old link will stop working for the customer.')) rotateStatusLink(plan.id);
+  };
+
+  const btn = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50';
+  return (
+    <div className="px-5 py-3 border-b border-slate-100 bg-indigo-50/40 flex flex-col sm:flex-row sm:items-center gap-2 print:hidden">
+      <div className="flex items-center gap-2 flex-1 min-w-0 text-sm">
+        <Link2 className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+        <span className="font-semibold text-slate-900 whitespace-nowrap">Customer status page</span>
+        <span className="text-xs text-slate-400 truncate hidden md:inline">{url.replace(/^https?:\/\//, '')}</span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <button onClick={copy} className={btn}><Copy className="w-3.5 h-3.5" /> Copy link</button>
+        <button onClick={send} className={`${btn} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}><Send className="w-3.5 h-3.5" /> Send on WhatsApp</button>
+        <a href={`/s/${plan.statusToken}`} target="_blank" rel="noreferrer" className={btn}><ExternalLink className="w-3.5 h-3.5" /> Open</a>
+        <button onClick={rotate} title="Make a new link and stop the old one" className={btn}><RefreshCw className="w-3.5 h-3.5" /> New link</button>
+      </div>
+    </div>
+  );
+}
+
+const LOG_TONE: Record<string, string> = {
+  PAYMENT_SUCCESS: 'bg-emerald-500', MANDATE_ACTIVE: 'bg-emerald-500',
+  PAYMENT_FAILED: 'bg-amber-500', RETRY_SCHEDULED: 'bg-amber-500', MANDATE_PAUSED: 'bg-amber-500',
+  PAYMENT_OVERDUE: 'bg-rose-500', MANDATE_CANCELLED: 'bg-rose-500',
+  PRE_DEBIT_NOTICE: 'bg-indigo-500', STATUS_LINK: 'bg-indigo-500',
+};
+
+function MessageLog({ customerId }: { customerId: string }) {
+  const store = useStore();
+  const [all, setAll] = useState(false);
+  const log: LogEntry[] = messageLog(store, customerId, store.now);
+  const shown = all ? log : log.slice(0, 8);
+
+  return (
+    <Card className="overflow-hidden print:hidden">
+      <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5"><MessageCircle className="w-4 h-4 text-emerald-600" /> Messages to customer</h3>
+          <p className="text-xs text-slate-500">
+            Automatic WhatsApp messages, each with a Check Payment Status button. Demo: shows what will be sent once WhatsApp is connected.
+          </p>
+        </div>
+        <span className="text-xs font-semibold text-slate-400 whitespace-nowrap">{log.length} total</span>
+      </div>
+      {log.length === 0 ? (
+        <p className="px-5 pb-5 text-sm text-slate-500">No messages yet.</p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {shown.map((m) => (
+            <li key={m.id} className="px-5 py-2.5 flex items-center gap-3 text-sm">
+              <span className={`w-2 h-2 rounded-full flex-shrink-0 ${LOG_TONE[m.event] ?? 'bg-slate-400'}`} />
+              <span className="flex-1 min-w-0">
+                <span className="font-semibold text-slate-900">{EVENT_LABEL[m.event]}</span>
+                {m.detail && <span className="text-slate-500"> · {m.detail}</span>}
+                <span className="block text-[11px] text-slate-400">{m.auto ? 'Automatic' : 'Sent by you'} · {m.via}</span>
+              </span>
+              <span className="text-xs text-slate-500 whitespace-nowrap" suppressHydrationWarning>
+                {new Date(m.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {log.length > shown.length && (
+        <button onClick={() => setAll(true)} className="w-full py-2.5 text-sm font-semibold text-brand-700 border-t border-slate-100 hover:bg-slate-50">
+          Show all {log.length}
+        </button>
+      )}
+    </Card>
   );
 }
 
@@ -212,6 +312,8 @@ function PlanStatement({ plan, dues }: { plan: Plan; dues: Due[] }) {
           )}
         </div>
       </div>
+
+      <StatusLinkBar plan={plan} />
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm">

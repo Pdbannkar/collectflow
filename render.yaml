@@ -41,6 +41,20 @@ services:
         sync: false # exact DLT template text, with {otp} and {minutes}
       - key: SUPER_ADMIN_PHONE
         sync: false # your own 10-digit mobile number
+      - key: APP_URL
+        sync: false # website address used in WhatsApp status links, e.g. https://collectflow.vercel.app
+      - key: WHATSAPP_PROVIDER
+        sync: false # "meta" once templates are approved (see docs/WHATSAPP_TEMPLATES.md)
+      - key: WHATSAPP_TOKEN
+        sync: false # secret: set in the Render dashboard only
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false # secret: verifies Meta webhook signatures
+      - key: WHATSAPP_VERIFY_TOKEN
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true # header x-cron-secret for POST /api/v1/notifications/cron/daily
       - key: TRUST_PROXY_HOPS
         value: 1
       - key: CASHFREE_ENVIRONMENT

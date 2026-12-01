@@ -47,6 +47,8 @@ export interface Plan {
   startDate: string; // yyyy-mm-dd
   status: 'ACTIVE' | 'PAUSED';
   mandate: Mandate | null;
+  /** Token for the public "Track your autopay" page /s/{token} */
+  statusToken?: string;
 }
 
 export interface Attempt {
@@ -109,6 +111,25 @@ export interface Settings {
   lateFee: { enabled: boolean; afterDays: number; amount: number };
   reminders: boolean;
   receipts: boolean;
+  /** Shown on the customer's status page (Call / WhatsApp buttons) */
+  businessPhone?: string;
+  /** Which automatic WhatsApp messages to send. Missing = on. */
+  notify?: Partial<Record<NotifyEvent, boolean>>;
+}
+
+/** Customer messages; names match the API's NotificationEvent and the WhatsApp templates. */
+export type NotifyEvent =
+  | 'PRE_DEBIT_NOTICE' | 'PAYMENT_SUCCESS' | 'PAYMENT_FAILED' | 'RETRY_SCHEDULED' | 'PAYMENT_OVERDUE'
+  | 'MANDATE_ACTIVE' | 'MANDATE_PAUSED' | 'MANDATE_CANCELLED' | 'STATUS_LINK';
+
+/** A message the business sent by hand (e.g. "Send status on WhatsApp"). Automatic ones are derived. */
+export interface SentMessage {
+  id: string;
+  customerId: string;
+  planId?: string;
+  event: NotifyEvent;
+  at: string; // ISO
+  via: 'WhatsApp (your phone)' | 'WhatsApp API';
 }
 
 export interface Data {
@@ -117,6 +138,7 @@ export interface Data {
   plans: Plan[];
   dues: Due[];
   oneTimes: OneTime[];
+  messages?: SentMessage[];
 }
 
 // ─── Dates ──────────────────────────────────────────────────────────────

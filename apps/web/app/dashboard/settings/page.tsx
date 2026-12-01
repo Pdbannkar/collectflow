@@ -2,9 +2,14 @@
 
 import React from 'react';
 import { Bell, Building2, CreditCard, Lock, RotateCw, Wallet } from 'lucide-react';
-import { useStore, INDUSTRIES, Industry, MAX_ATTEMPTS } from '@/lib/store';
+import { useStore, INDUSTRIES, Industry, MAX_ATTEMPTS, NotifyEvent } from '@/lib/store';
+import { EVENT_LABEL, EVENT_HELP } from '@/lib/status-view';
 import { Card, Field, inputCls, PageHeader } from '@/components/ui';
 import { cn } from '@/lib/utils';
+
+const AUTO_EVENTS: NotifyEvent[] = [
+  'PRE_DEBIT_NOTICE', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'RETRY_SCHEDULED', 'PAYMENT_OVERDUE', 'MANDATE_ACTIVE', 'MANDATE_PAUSED', 'MANDATE_CANCELLED',
+];
 
 export default function SettingsPage() {
   const { settings, updateSettings, loadSample, resetDemo, cfg } = useStore();
@@ -18,6 +23,17 @@ export default function SettingsPage() {
         <Field label="Business name">
           <input className={inputCls} value={settings.businessName} onChange={(e) => updateSettings({ businessName: e.target.value })} />
         </Field>
+        <div className="mt-3">
+          <Field label="Business mobile number" hint="Shown on your customers' payment status page so they can call or WhatsApp you.">
+            <input
+              className={inputCls}
+              inputMode="numeric"
+              placeholder="10-digit mobile"
+              value={settings.businessPhone ?? ''}
+              onChange={(e) => updateSettings({ businessPhone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+            />
+          </Field>
+        </div>
         <div className="grid sm:grid-cols-2 gap-2 mt-4">
           {(Object.keys(INDUSTRIES) as Industry[]).map((k) => {
             const ind = INDUSTRIES[k];
@@ -112,11 +128,21 @@ export default function SettingsPage() {
       </Section>
 
       {/* Messages */}
-      <Section icon={<Bell className="w-5 h-5 text-emerald-600" />} title="WhatsApp messages" text="What customers receive automatically.">
+      <Section icon={<Bell className="w-5 h-5 text-emerald-600" />} title="WhatsApp messages" text="Sent automatically from the CollectFlow WhatsApp number. Every message has a Check Payment Status button that opens the customer's status page.">
         <div className="space-y-2">
-          <Toggle label="Reminders before the due date" hint="3 days and 1 day before. AutoPay customers also get the required pre-debit notice." checked={settings.reminders} onChange={(v) => updateSettings({ reminders: v })} />
-          <Toggle label="Receipts after every payment" hint="AutoPay, cash or online, within 30 seconds." checked={settings.receipts} onChange={(v) => updateSettings({ receipts: v })} />
+          {AUTO_EVENTS.map((e) => (
+            <Toggle
+              key={e}
+              label={EVENT_LABEL[e]}
+              hint={EVENT_HELP[e]}
+              checked={settings.notify?.[e] !== false}
+              onChange={(v) => updateSettings({ notify: { ...settings.notify, [e]: v } })}
+            />
+          ))}
         </div>
+        <p className="text-xs text-slate-500 mt-3">
+          WhatsApp charges a small fee for each message. For daily plans, turn off &quot;Payment received&quot; to save cost: customers already get a debit SMS from their bank.
+        </p>
       </Section>
     </div>
   );
