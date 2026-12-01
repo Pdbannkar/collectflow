@@ -72,7 +72,7 @@ export default function HomePage() {
   return (
     <div className="space-y-6">
       {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-700 text-white p-6 sm:p-8 shadow-xl shadow-indigo-600/20">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-950 via-brand-800 to-brand-600 text-white p-6 sm:p-8 shadow-xl shadow-brand-900/20">
         <div className="absolute -top-24 -right-16 w-72 h-72 rounded-full bg-white/10 blur-2xl" aria-hidden />
         <div className="absolute -bottom-28 left-1/3 w-80 h-80 rounded-full bg-sky-400/20 blur-3xl" aria-hidden />
         <div className="relative flex flex-col lg:flex-row lg:items-end gap-6">

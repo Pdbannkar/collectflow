@@ -11,6 +11,7 @@ import {
 import { verifyPanAutomatically, validatePanFormat, PanVerificationResult } from '@/lib/pan-verification';
 import { api, publicApi, saveSession, currentUser, homeFor } from '@/lib/auth';
 import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
+import { Logo } from '@/components/brand';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -225,12 +226,7 @@ export default function RegisterPage() {
       {/* Brand Header */}
       <div className="sm:mx-auto sm:w-full sm:max-w-2xl text-center mb-6">
         <Link href="/" className="inline-flex items-center gap-2.5 group">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-700 to-brand-900 flex items-center justify-center text-white shadow-md shadow-brand-700/20 group-hover:scale-105 transition-transform">
-            <RefreshCw className="w-5 h-5" />
-          </div>
-          <span className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-brand-950 via-brand-900 to-brand-700 bg-clip-text text-transparent">
-            Collect<span className="text-brand-600">Flow</span>
-          </span>
+          <Logo size="lg" />
         </Link>
         <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
           Register Your Business

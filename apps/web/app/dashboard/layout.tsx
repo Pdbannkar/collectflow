@@ -12,6 +12,7 @@ import { GlobalSheets } from '@/components/sheets';
 import { cn } from '@/lib/utils';
 import { AuthGate, useSession } from '@/components/auth-gate';
 import { logout } from '@/lib/auth';
+import { BrandIcon, BrandMark } from '@/components/brand';
 
 const EXTRA_NAV = [
   { label: 'Reports', href: '/dashboard/reports', icon: BarChart3 },
@@ -101,11 +102,14 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen app-bg flex">
       {/* ─── Desktop sidebar ─── */}
-      <aside className="hidden lg:flex lg:flex-col w-64 bg-gradient-to-b from-[#0b1b3f] via-[#0d1f4a] to-[#111a3a] text-slate-300 sticky top-0 h-screen print:!hidden">
+      <aside className="hidden lg:flex lg:flex-col w-64 bg-gradient-to-b from-[#0f1e3d] via-[#10223f] to-[#0c1931] text-slate-300 sticky top-0 h-screen print:!hidden">
         <div className="h-20 flex items-center px-5 gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-brand-600 flex items-center justify-center text-white font-extrabold text-sm shadow-lg shadow-brand-900/40">CF</div>
+          <BrandMark className="w-10 h-10 flex-shrink-0" />
           <div className="min-w-0">
-            <div className="text-base font-extrabold text-white leading-tight tracking-tight">CollectFlow</div>
+            <div className="text-base font-extrabold leading-tight tracking-tight whitespace-nowrap">
+              <span className="text-white">Collect</span>
+              <span className="bg-gradient-to-r from-[#0E9FB5] to-[#19C9B0] bg-clip-text text-transparent">Flow</span>
+            </div>
             <div className="text-xs text-slate-400 truncate">{businessName}</div>
           </div>
         </div>
@@ -113,7 +117,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="px-4 pb-5">
           <button
             onClick={() => openSheet({ type: 'collect' })}
-            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-sky-400 to-brand-500 hover:from-sky-300 hover:to-brand-400 text-white text-sm font-bold shadow-lg shadow-brand-900/40 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white text-sm font-bold shadow-lg shadow-brand-900/40 transition-colors"
           >
             <IndianRupee className="w-4 h-4" /> Record payment
           </button>
@@ -131,7 +135,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                   isActive(href) ? 'bg-white/10 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white',
                 )}
               >
-                {isActive(href) && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-sky-400" />}
+                {isActive(href) && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-400" />}
                 <Icon className={cn('w-5 h-5 flex-shrink-0', isActive(href) && 'text-sky-300')} />
                 {label}
                 {'badge' in rest && !!rest.badge && (
@@ -161,7 +165,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <SampleDataBanner demo={demo} />
         <header className="h-14 lg:h-16 bg-white/70 backdrop-blur-xl border-b border-slate-200/70 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2 lg:hidden">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-400 to-brand-600 flex items-center justify-center text-white font-extrabold text-xs">CF</div>
+            <BrandIcon className="w-8 h-8" />
             <span className="text-sm font-bold text-slate-900 truncate max-w-[50vw]">{businessName}</span>
           </div>
           <div className="hidden lg:block text-sm text-slate-500">
@@ -243,7 +247,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <button
               onClick={() => openSheet({ type: 'collect' })}
               aria-label="Collect payment"
-              className="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-white shadow-lg shadow-brand-600/40 flex items-center justify-center ring-4 ring-white"
+              className="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lg shadow-brand-600/40 flex items-center justify-center ring-4 ring-white"
             >
               <IndianRupee className="w-6 h-6" />
             </button>

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { ShieldCheck, ArrowRight, Sparkles, RefreshCw, AlertCircle, ArrowLeft, KeyRound, MessageCircle } from 'lucide-react';
 import { publicApi, saveSession, homeFor, startDemo, currentUser } from '@/lib/auth';
 import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
+import { Logo } from '@/components/brand';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -104,16 +105,11 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[500px] bg-gradient-to-b from-brand-200/50 via-indigo-100/30 to-transparent blur-3xl pointer-events-none -z-10" />
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[500px] bg-gradient-to-b from-brand-200/50 via-cyan-100/30 to-transparent blur-3xl pointer-events-none -z-10" />
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center mb-6">
         <Link href="/" className="inline-flex items-center gap-2.5 group">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-700 to-brand-900 flex items-center justify-center text-white shadow-md shadow-brand-700/20 group-hover:scale-105 transition-transform">
-            <RefreshCw className="w-5 h-5" />
-          </div>
-          <span className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-brand-950 via-brand-900 to-brand-700 bg-clip-text text-transparent">
-            Collect<span className="text-brand-600">Flow</span>
-          </span>
+          <Logo size="lg" />
         </Link>
         <p className="mt-2 text-sm text-slate-500 font-medium">Sign in with your mobile number</p>
       </div>
@@ -158,7 +154,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading || cleanPhone.length !== 10}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-brand-600/25 transition-all"
+                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-700 to-brand-600 hover:from-brand-800 hover:to-brand-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-brand-600/25 transition-all"
               >
                 {loading ? <><RefreshCw className="w-4 h-4 animate-spin" /> Sending OTP…</> : <>Get OTP <ArrowRight className="w-4 h-4" /></>}
               </button>
@@ -211,7 +207,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading || otpDigits.join('').length !== 6}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-brand-600/25 transition-all"
+                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-700 to-brand-600 hover:from-brand-800 hover:to-brand-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-brand-600/25 transition-all"
               >
                 {loading ? <><RefreshCw className="w-4 h-4 animate-spin" /> Verifying…</> : <><KeyRound className="w-4 h-4" /> Verify &amp; sign in</>}
               </button>

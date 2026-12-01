@@ -8,6 +8,7 @@ import {
   Dumbbell, TrendingUp, ChevronRight, HelpCircle, Star, Sparkles,
   Lock, RefreshCw, BarChart3, Clock, Check, Home
 } from 'lucide-react';
+import { Logo } from '@/components/brand';
 
 export default function MarketingLandingPage() {
   const [activeTab, setActiveTab] = useState<'school' | 'coaching' | 'mess' | 'retail' | 'gym' | 'rent'>('school');
@@ -111,7 +112,7 @@ export default function MarketingLandingPage() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 selection:bg-brand-500 selection:text-white">
       {/* ─── TOP ANNOUNCEMENT BANNER ─── */}
-      <div className="bg-gradient-to-r from-brand-900 via-brand-800 to-indigo-900 text-white text-xs sm:text-sm font-medium py-2 px-4 text-center flex items-center justify-center gap-2">
+      <div className="bg-gradient-to-r from-brand-950 via-brand-900 to-brand-950 text-white text-xs sm:text-sm font-medium py-2 px-4 text-center flex items-center justify-center gap-2">
         <span className="bg-brand-500/30 text-brand-200 border border-brand-400/30 text-[11px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider">
           New in 2026
         </span>
@@ -126,17 +127,7 @@ export default function MarketingLandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-600 to-brand-900 flex items-center justify-center text-white shadow-md shadow-brand-700/20 group-hover:scale-105 transition-transform">
-              <RefreshCw className="w-5 h-5 animate-spin-slow" />
-            </div>
-            <div>
-              <span className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-brand-950 via-brand-900 to-brand-700 bg-clip-text text-transparent">
-                Collect<span className="text-brand-600">Flow</span>
-              </span>
-              <span className="hidden sm:block text-[10px] text-slate-500 uppercase tracking-widest font-semibold">
-                Business Collections
-              </span>
-            </div>
+            <Logo size="lg" tagline="Smart Collections & Workflows" className="group-hover:opacity-90 transition-opacity" />
           </Link>
 
           {/* Desktop Nav Links */}
@@ -187,7 +178,7 @@ export default function MarketingLandingPage() {
               {/* Headline */}
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-950 leading-[1.12]">
                 Collect Customer Fees & Instalments on{' '}
-                <span className="bg-gradient-to-r from-brand-700 via-brand-600 to-indigo-600 bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-brand-700 via-brand-600 to-brand-400 bg-clip-text text-transparent">
                   Complete Autopilot.
                 </span>
               </h1>
@@ -318,7 +309,7 @@ export default function MarketingLandingPage() {
                 </div>
 
                 {/* Automation Status Card */}
-                <div className="p-3.5 rounded-xl bg-gradient-to-r from-brand-900 to-indigo-950 text-white flex items-center justify-between shadow-lg">
+                <div className="p-3.5 rounded-xl bg-gradient-to-r from-brand-900 to-brand-950 text-white flex items-center justify-between shadow-lg">
                   <div className="flex items-center gap-2.5">
                     <Bell className="w-4 h-4 text-emerald-400 animate-bounce" />
                     <div>
@@ -626,7 +617,7 @@ export default function MarketingLandingPage() {
             </div>
 
             {/* Result Display */}
-            <div className="lg:col-span-5 bg-gradient-to-br from-brand-900 to-indigo-950 rounded-2xl border border-brand-700/50 p-7 space-y-6 text-center">
+            <div className="lg:col-span-5 bg-gradient-to-br from-brand-900 to-brand-950 rounded-2xl border border-brand-700/50 p-7 space-y-6 text-center">
               <div>
                 <span className="text-xs uppercase font-bold text-brand-300 tracking-wider">Estimated Monthly Volume</span>
                 <div className="text-3xl sm:text-4xl font-extrabold text-white mt-1">
@@ -704,7 +695,7 @@ export default function MarketingLandingPage() {
             </div>
 
             {/* 1% + 18% GST Highlighted Card */}
-            <div className="bg-gradient-to-b from-brand-900 via-brand-900 to-indigo-950 text-white rounded-3xl p-8 shadow-2xl relative flex flex-col justify-between border-2 border-brand-500">
+            <div className="bg-gradient-to-b from-brand-900 via-brand-900 to-brand-950 text-white rounded-3xl p-8 shadow-2xl relative flex flex-col justify-between border-2 border-brand-500">
               <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-gradient-to-r from-emerald-400 to-emerald-500 text-slate-950 text-xs font-black px-4 py-1 rounded-full uppercase tracking-wider shadow">
                 Pure Pay-As-You-Collect Model
               </div>
@@ -824,7 +815,7 @@ export default function MarketingLandingPage() {
       </section>
 
       {/* ─── BOTTOM CTA BANNER ─── */}
-      <section className="py-16 sm:py-24 bg-gradient-to-r from-brand-950 via-brand-900 to-indigo-950 text-white text-center relative overflow-hidden">
+      <section className="py-16 sm:py-24 bg-gradient-to-r from-brand-950 via-brand-900 to-brand-950 text-white text-center relative overflow-hidden">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 relative z-10">
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight">
             Stop Chasing Payments. Start Automating Today.
@@ -855,10 +846,7 @@ export default function MarketingLandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 md:grid-cols-4 gap-8">
           <div className="col-span-2 md:col-span-1 space-y-3">
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-brand-600 flex items-center justify-center text-white font-bold text-xs">
-                CF
-              </div>
-              <span className="text-base font-bold text-white tracking-tight">CollectFlow</span>
+              <Logo size="sm" tone="dark" />
             </div>
             <p className="text-slate-500 text-[11px] leading-relaxed">
               India's specialized recurring payment & instalment management SaaS. Built for transparency, convenience, and peace of mind.

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { StatusView, StatusInstalment, InstalmentState, demoStatusView } from '@/lib/status-view';
 import { STORAGE_KEY, migrate } from '@/lib/store';
+import { BrandIcon } from '@/components/brand';
 
 const REPORT_REASONS = [
   'Wrong amount debited',
@@ -71,13 +72,11 @@ export default function StatusPage() {
   }, [token]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-indigo-50 via-slate-50 to-slate-50">
+    <div className="min-h-screen bg-gradient-to-b from-brand-50 via-slate-50 to-slate-50">
       <div className="max-w-md mx-auto px-4 pb-10">
         <header className="flex items-center justify-between py-4">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center">
-              <Zap className="w-4 h-4" />
-            </div>
+            <BrandIcon className="w-8 h-8" />
             <h1 className="text-lg font-extrabold text-slate-900">Track your autopay</h1>
           </div>
           {load.kind === 'ok' && (
@@ -153,7 +152,7 @@ function StatusBody({ view }: { view: StatusView }) {
   return (
     <div className="space-y-3">
       {view.demo && (
-        <p className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-xl px-3 py-2">
+        <p className="text-[11px] text-brand-700 bg-brand-50 border border-brand-100 rounded-xl px-3 py-2">
           Preview from your demo data. Customers will see this page with live data once payments are saved on the server.
         </p>
       )}
@@ -324,9 +323,9 @@ function Mini({ label, value, tone }: { label: string; value: string; tone?: str
 const STATE: Record<InstalmentState, { label: string; badge: string; text: string }> = {
   PAID: { label: 'Paid', badge: 'bg-emerald-500 text-white', text: 'text-emerald-700' },
   SCHEDULED: { label: 'Scheduled', badge: 'bg-slate-100 text-slate-500', text: 'text-slate-500' },
-  NOTIFIED: { label: 'Debit soon', badge: 'bg-indigo-100 text-indigo-700', text: 'text-indigo-700' },
-  DUE: { label: 'Due today', badge: 'bg-indigo-100 text-indigo-700', text: 'text-indigo-700' },
-  PROCESSING: { label: 'Processing', badge: 'bg-indigo-100 text-indigo-700', text: 'text-indigo-700' },
+  NOTIFIED: { label: 'Debit soon', badge: 'bg-brand-100 text-brand-700', text: 'text-brand-700' },
+  DUE: { label: 'Due today', badge: 'bg-brand-100 text-brand-700', text: 'text-brand-700' },
+  PROCESSING: { label: 'Processing', badge: 'bg-brand-100 text-brand-700', text: 'text-brand-700' },
   FAILED: { label: 'Failed', badge: 'bg-amber-100 text-amber-700', text: 'text-amber-700' },
   RETRY_SCHEDULED: { label: 'Retry scheduled', badge: 'bg-amber-100 text-amber-700', text: 'text-amber-700' },
   OVERDUE: { label: 'Overdue', badge: 'bg-rose-500 text-white', text: 'text-rose-600' },
@@ -360,7 +359,7 @@ function InstalmentRow({ i }: { i: StatusInstalment }) {
         <span className="text-right flex-shrink-0">
           <span className="block text-sm font-bold text-slate-900">{inr(i.amount)}</span>
           {i.method && (
-            <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${i.method === 'Autopay' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'}`}>
+            <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${i.method === 'Autopay' ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-600'}`}>
               {i.method}
             </span>
           )}
@@ -387,7 +386,7 @@ function planPill(method: string, status: string, mandate: string | null) {
   if (status === 'CANCELLED' || mandate === 'REVOKED' || mandate === 'CANCELLED') return { label: 'Cancelled', cls: 'bg-slate-100 text-slate-600' };
   if (status === 'COMPLETED') return { label: 'Completed', cls: 'bg-emerald-50 text-emerald-700' };
   if (status === 'PAUSED' || mandate === 'PAUSED') return { label: 'Paused', cls: 'bg-amber-50 text-amber-700' };
-  if (method === 'UPI_AUTOPAY' && mandate !== 'ACTIVE') return { label: 'Awaiting approval', cls: 'bg-indigo-50 text-indigo-700' };
+  if (method === 'UPI_AUTOPAY' && mandate !== 'ACTIVE') return { label: 'Awaiting approval', cls: 'bg-brand-50 text-brand-700' };
   return { label: 'Active', cls: 'bg-emerald-50 text-emerald-700' };
 }
 
