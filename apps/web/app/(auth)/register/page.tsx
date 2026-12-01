@@ -642,10 +642,10 @@ export default function RegisterPage() {
 
                   <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
                     <p className="font-bold flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-emerald-600" /> Free 30-Day Evaluation Activated
+                      <Sparkles className="w-4 h-4 text-emerald-600" /> No setup or monthly fee
                     </p>
                     <p className="text-[11px]">
-                      Your account will be provisioned with unlimited test transactions, sandboxed UPI AutoPay triggers, and full Customer Portal access.
+                      You pay nothing to sign up or to use CollectFlow. A small fee applies only when a payment is collected.
                     </p>
                   </div>
                 </div>

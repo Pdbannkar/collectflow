@@ -160,7 +160,7 @@ export default function MarketingLandingPage() {
               href="/register"
               className="inline-flex items-center gap-1.5 text-sm font-bold bg-brand-600 hover:bg-brand-700 text-white px-5 py-2.5 rounded-xl shadow-md shadow-brand-600/25 hover:shadow-lg hover:shadow-brand-600/35 hover:-translate-y-0.5 active:translate-y-0 transition-all"
             >
-              Start Free Trial
+              Get Started Free
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
@@ -223,7 +223,7 @@ export default function MarketingLandingPage() {
                 </span>
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  30-day full-featured free trial
+                  No setup or monthly fee
                 </span>
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
@@ -830,14 +830,14 @@ export default function MarketingLandingPage() {
             Stop Chasing Payments. Start Automating Today.
           </h2>
           <p className="text-base sm:text-lg text-slate-300 max-w-2xl mx-auto">
-            Set up your business in under 3 minutes. Test the live workflow risk-free with 30 days of complimentary access.
+            Set up your business in under 3 minutes. No setup fee, no monthly fee. You only pay when a payment is collected.
           </p>
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
             <Link
               href="/register"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-base font-bold bg-brand-500 hover:bg-brand-400 text-slate-950 px-8 py-4 rounded-xl shadow-xl transition-all"
             >
-              Start Free 30-Day Trial
+              Get Started Free
               <ArrowRight className="w-5 h-5" />
             </Link>
             <Link
