@@ -881,7 +881,6 @@ export default function MarketingLandingPage() {
               <li><Link href="/register" className="hover:text-white transition-colors">Business Registration</Link></li>
               <li><Link href="/login" className="hover:text-white transition-colors">Business Login</Link></li>
               <li><Link href="/portal" className="hover:text-white transition-colors">Customer Portal</Link></li>
-              <li><Link href="/admin" className="hover:text-white transition-colors">Super Admin Portal</Link></li>
             </ul>
           </div>
 

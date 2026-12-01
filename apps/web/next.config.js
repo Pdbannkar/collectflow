@@ -8,9 +8,11 @@ const nextConfig = {
         source: '/api/v1/:path*',
         destination: `${apiUrl}/api/v1/:path*`,
       },
+      // Everything else under /api goes to the API's /api/v1. These rewrites run after the app's own
+      // routes, so /api/verification/* (handled by Next.js) is never forwarded.
       {
-        source: '/api/((?!verification).*)',
-        destination: `${apiUrl}/api/v1/:1`,
+        source: '/api/:path*',
+        destination: `${apiUrl}/api/v1/:path*`,
       },
     ];
   },
