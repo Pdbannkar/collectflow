@@ -3,8 +3,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ShieldCheck, ArrowRight, Sparkles, RefreshCw, AlertCircle, ArrowLeft, KeyRound } from 'lucide-react';
+import { ShieldCheck, ArrowRight, Sparkles, RefreshCw, AlertCircle, ArrowLeft, KeyRound, MessageCircle } from 'lucide-react';
 import { publicApi, saveSession, homeFor, startDemo, currentUser } from '@/lib/auth';
+import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,6 +16,8 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [devOtp, setDevOtp] = useState('');
   const [resendTimer, setResendTimer] = useState(30);
+  const [channel, setChannel] = useState<OtpChannel>('sms');
+  const [channels, setChannels] = useState<OtpChannel[]>([]);
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -31,7 +34,7 @@ export default function LoginPage() {
 
   const cleanPhone = phone.replace(/\D/g, '');
 
-  const sendOtp = async (e?: React.FormEvent) => {
+  const sendOtp = async (e?: React.FormEvent, via?: OtpChannel) => {
     e?.preventDefault();
     if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
       setErrorMessage('Please enter a valid 10-digit Indian mobile number.');
@@ -40,8 +43,10 @@ export default function LoginPage() {
     setLoading(true);
     setErrorMessage('');
     try {
-      const data = await publicApi<{ otp?: string }>('/auth/otp/send', { phone: cleanPhone, purpose: 'login' });
+      const data = await publicApi<OtpSent>('/auth/otp/send', { phone: cleanPhone, purpose: 'login', ...(via ? { channel: via } : {}) });
       setDevOtp(data?.otp ?? ''); // only present when the API runs locally in development
+      setChannel(data?.channel ?? 'sms');
+      setChannels(data?.channels ?? []);
       setOtpDigits(['', '', '', '', '', '']);
       setStep('otp');
       setResendTimer(30);
@@ -147,7 +152,7 @@ export default function LoginPage() {
                     autoFocus
                   />
                 </div>
-                <p className="text-xs text-slate-500 mt-1.5">We&apos;ll send a 6-digit code by SMS.</p>
+                <p className="text-xs text-slate-500 mt-1.5">We&apos;ll send a 6-digit code on WhatsApp (or by SMS).</p>
               </div>
 
               <button
@@ -163,7 +168,13 @@ export default function LoginPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Enter the 6-digit code</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Sent to +91 {phone}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {channel === 'whatsapp' ? (
+                      <span className="inline-flex items-center gap-1"><MessageCircle className="w-3.5 h-3.5 text-emerald-600" /> Sent on WhatsApp to +91 {phone}</span>
+                    ) : (
+                      <>Sent by SMS to +91 {phone}</>
+                    )}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -213,6 +224,7 @@ export default function LoginPage() {
                 ) : (
                   <span>Resend code in <strong className="font-mono text-slate-700">{resendTimer}s</strong></span>
                 )}
+                <OtherChannel current={channel} channels={channels} loading={loading} onPick={(c) => sendOtp(undefined, c)} />
               </div>
             </form>
           )}

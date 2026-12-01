@@ -20,10 +20,10 @@ export class AuthService {
   ) {}
 
   async sendOtp(dto: SendOtpDto) {
-    const { phone, purpose } = dto;
+    const { phone, purpose, channel: requested } = dto;
 
-    // Fail early (and without storing anything) if SMS can't be delivered.
-    this.otpSvc.assertCanSend();
+    // Fail early (and without storing anything) if the code can't be delivered.
+    this.otpSvc.assertCanSend(requested);
 
     const user = await this.prisma.user.findUnique({ where: { phone } });
     if (purpose === 'login' && (!user || !user.isActive)) {
@@ -51,13 +51,16 @@ export class AuthService {
     await this.prisma.otpToken.create({
       data: { phone, otp: this.otpSvc.hash(phone, otp), purpose, expiresAt, userId: user?.id },
     });
-    await this.otpSvc.sendOtp(phone, otp);
+    const channel = await this.otpSvc.sendOtp(phone, otp, requested);
 
-    this.logger.log(`OTP sent [${purpose}] to ${phone.slice(0, 4)}XXXXXX`);
+    this.logger.log(`OTP sent [${purpose}] by ${channel} to ${phone.slice(0, 4)}XXXXXX`);
     return {
-      message: 'OTP sent successfully',
+      message: channel === 'whatsapp' ? 'Code sent on WhatsApp' : 'Code sent by SMS',
+      channel,
+      /** Channels the page may offer for "get the code another way" */
+      channels: this.otpSvc.available,
       expiresIn: minutes * 60,
-      ...(this.otpSvc.exposeInResponse ? { otp } : {}),
+      ...(this.otpSvc.exposeInResponse(channel) ? { otp } : {}),
     };
   }
 

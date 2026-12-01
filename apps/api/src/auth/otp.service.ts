@@ -2,9 +2,20 @@ import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import axios from 'axios';
+import { createWhatsAppProvider, WhatsAppProvider } from '../notifications/whatsapp/whatsapp.provider';
+
+export type OtpChannel = 'whatsapp' | 'sms';
 
 /**
- * Generates, hashes and delivers login OTPs.
+ * Generates, hashes and delivers login OTPs, on WhatsApp and/or SMS.
+ *
+ * OTP_CHANNEL:
+ *   - "whatsapp_then_sms" (default when WhatsApp is set up) → WhatsApp first, SMS if WhatsApp fails
+ *   - "whatsapp"          → WhatsApp only
+ *   - "sms"               → SMS only (default when WhatsApp is not set up)
+ * WhatsApp needs WHATSAPP_PROVIDER=meta (see whatsapp.provider.ts) and an approved Authentication
+ * template with a "Copy code" button, named in WHATSAPP_OTP_TEMPLATE (default cf_login_otp).
+ * The user can also ask for the other channel (channel "sms" / "whatsapp" on /auth/otp/send).
  *
  * SMS_PROVIDER:
  *   - "infobip" → sends through Infobip (needs INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER,
@@ -15,7 +26,12 @@ import axios from 'axios';
 @Injectable()
 export class OtpService {
   private readonly logger = new Logger(OtpService.name);
-  constructor(private cfg: ConfigService) {}
+  private readonly whatsapp: WhatsAppProvider | null;
+
+  constructor(private cfg: ConfigService) {
+    // Only when WHATSAPP_PROVIDER is set explicitly, so local dev keeps the SMS console flow.
+    this.whatsapp = cfg.get<string>('WHATSAPP_PROVIDER')?.trim() ? createWhatsAppProvider(cfg) : null;
+  }
 
   private get isProduction() {
     return this.cfg.get('NODE_ENV') === 'production';
@@ -39,8 +55,40 @@ export class OtpService {
   }
 
   /** True when the OTP may be shown in the API response (local development only). */
-  get exposeInResponse(): boolean {
-    return !this.isProduction && this.provider === 'console';
+  exposeInResponse(channel: OtpChannel): boolean {
+    if (this.isProduction) return false;
+    return channel === 'sms' ? this.provider === 'console' : this.whatsapp?.name === 'console';
+  }
+
+  private get waReady() {
+    return !!this.whatsapp;
+  }
+
+  private get smsReady() {
+    const p = this.provider;
+    if (p === 'none' || (p === 'console' && this.isProduction)) return false;
+    if (p === 'msg91') return !!(this.cfg.get<string>('MSG91_AUTH_KEY')?.trim() && this.cfg.get<string>('MSG91_OTP_TEMPLATE_ID')?.trim());
+    if (p === 'infobip') return ['INFOBIP_BASE_URL', 'INFOBIP_API_KEY', 'INFOBIP_SENDER'].every((k) => !!this.cfg.get(k));
+    return true;
+  }
+
+  private get mode(): 'whatsapp_then_sms' | 'whatsapp' | 'sms' {
+    const m = (this.cfg.get<string>('OTP_CHANNEL') || '').trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+    if (m === 'whatsapp' || m === 'sms' || m === 'whatsapp_then_sms') return m;
+    return this.waReady ? 'whatsapp_then_sms' : 'sms';
+  }
+
+  /** Channels to try, in order, for this request. */
+  private plan(requested?: OtpChannel): OtpChannel[] {
+    if (requested === 'sms') return this.smsReady ? ['sms'] : [];
+    if (requested === 'whatsapp') return this.waReady ? ['whatsapp'] : [];
+    const order: OtpChannel[] = this.mode === 'sms' ? ['sms'] : this.mode === 'whatsapp' ? ['whatsapp'] : ['whatsapp', 'sms'];
+    return order.filter((c) => (c === 'sms' ? this.smsReady : this.waReady));
+  }
+
+  /** Channels the login page may offer for "get the code another way". */
+  get available(): OtpChannel[] {
+    return (['whatsapp', 'sms'] as OtpChannel[]).filter((c) => (c === 'sms' ? this.smsReady : this.waReady));
   }
 
   private get provider(): 'infobip' | 'msg91' | 'console' | 'none' {
@@ -53,7 +101,14 @@ export class OtpService {
   }
 
   /** Throws if the OTP cannot actually be delivered, so we never pretend it was sent. */
-  assertCanSend() {
+  assertCanSend(requested?: OtpChannel) {
+    if (this.plan(requested).length) return;
+    if (requested === 'sms' && this.waReady) {
+      throw new ServiceUnavailableException('SMS codes are not available right now. Please get the code on WhatsApp.');
+    }
+    if (requested === 'whatsapp' && this.smsReady) {
+      throw new ServiceUnavailableException('WhatsApp codes are not available right now. Please get the code by SMS.');
+    }
     const p = this.provider;
     if (p === 'none' || (p === 'console' && this.isProduction)) {
       const raw = this.cfg.get<string>('SMS_PROVIDER');
@@ -124,8 +179,46 @@ export class OtpService {
     }
   }
 
-  async sendOtp(phone: string, otp: string): Promise<void> {
-    this.assertCanSend();
+  /**
+   * Sends the code on the first channel that works and returns which one was used.
+   * WhatsApp accepting a message does not prove delivery (e.g. the number has no WhatsApp),
+   * so the login page always offers "Get the code by SMS instead".
+   */
+  async sendOtp(phone: string, otp: string, requested?: OtpChannel): Promise<OtpChannel> {
+    this.assertCanSend(requested);
+    const order = this.plan(requested);
+    if (!order.length) throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
+    let lastError: unknown;
+    for (const channel of order) {
+      try {
+        if (channel === 'whatsapp') await this.sendViaWhatsApp(phone, otp);
+        else await this.sendSms(phone, otp);
+        return channel;
+      } catch (e) {
+        lastError = e;
+        if (channel === 'whatsapp' && order.length > 1) this.logger.warn('WhatsApp OTP failed, trying SMS');
+      }
+    }
+    throw lastError;
+  }
+
+  /** WhatsApp Authentication template: body {{1}} is the code, and the "Copy code" button carries it too. */
+  private async sendViaWhatsApp(phone: string, otp: string) {
+    try {
+      await this.whatsapp!.sendTemplate({
+        to: phone,
+        template: this.cfg.get<string>('WHATSAPP_OTP_TEMPLATE')?.trim() || 'cf_login_otp',
+        language: this.cfg.get<string>('WHATSAPP_OTP_LANG')?.trim() || this.cfg.get<string>('WHATSAPP_TEMPLATE_LANG')?.trim() || 'en',
+        bodyParams: [otp],
+        buttonUrlSuffix: otp,
+      });
+    } catch (e: any) {
+      this.logger.error(`WhatsApp OTP send failed: ${e?.message}`);
+      throw new ServiceUnavailableException('Could not send the code on WhatsApp. Please try SMS.');
+    }
+  }
+
+  private async sendSms(phone: string, otp: string): Promise<void> {
     if (this.provider === 'console') {
       this.logger.log(`[DEV OTP] ${phone} → ${otp}`);
       return;

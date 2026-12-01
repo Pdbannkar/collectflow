@@ -1,4 +1,4 @@
-import { IsString, IsEnum, Length, Matches } from 'class-validator';
+import { IsString, IsEnum, IsIn, IsOptional, Length, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class SendOtpDto {
@@ -10,6 +10,11 @@ export class SendOtpDto {
   @ApiProperty({ enum: ['login', 'register', 'verify'] })
   @IsEnum(['login', 'register', 'verify'])
   purpose: string;
+
+  @ApiProperty({ enum: ['whatsapp', 'sms'], required: false, description: 'Empty = server default (WhatsApp first, then SMS)' })
+  @IsOptional()
+  @IsIn(['whatsapp', 'sms'])
+  channel?: 'whatsapp' | 'sms';
 }
 
 export class VerifyOtpDto {

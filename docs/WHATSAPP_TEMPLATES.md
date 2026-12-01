@@ -3,6 +3,35 @@
 Create these in **WhatsApp Manager → Message templates** (or your BSP's panel) before turning on WhatsApp.
 They are generated from `apps/api/src/notifications/whatsapp/templates.ts`; if you change one there, change it here and re-submit.
 
+## Login code: `cf_login_otp` (Authentication)
+
+Create this one first: it lets people log in without SMS / DLT.
+
+| Setting | Value |
+|---|---|
+| Category | **Authentication** |
+| Name | `cf_login_otp` (or set another name in `WHATSAPP_OTP_TEMPLATE`) |
+| Language | **English** (`en`) |
+| Code delivery | **Copy code** |
+| Security recommendation | On ("For your security, do not share this code.") |
+| Expiry | On, **10 minutes** (same as `OTP_EXPIRES_MINUTES`) |
+| Button text | `Copy code` |
+
+Meta writes the message text itself ("*123456* is your verification code."), so there is nothing to type for the body.
+CollectFlow fills the code into the body and the Copy code button.
+
+How login picks the channel (`OTP_CHANNEL` on the API):
+
+| Value | Behaviour |
+|---|---|
+| `whatsapp_then_sms` (default once `WHATSAPP_PROVIDER=meta`) | WhatsApp first; SMS automatically if WhatsApp refuses the message |
+| `whatsapp` | WhatsApp only |
+| `sms` | SMS only (default while WhatsApp is not set up) |
+
+The login and sign-up pages always show "Didn't get it on WhatsApp? Get the code by SMS", because WhatsApp can accept a message for a number that does not use WhatsApp. That link works only if SMS (MSG91) is also set up.
+
+## Customer messages (Utility)
+
 For every template:
 
 | Setting | Value |

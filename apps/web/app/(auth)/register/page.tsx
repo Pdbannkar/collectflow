@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { verifyPanAutomatically, validatePanFormat, PanVerificationResult } from '@/lib/pan-verification';
 import { api, publicApi, saveSession, currentUser, homeFor } from '@/lib/auth';
+import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -21,6 +22,8 @@ export default function RegisterPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
   const [devOtp, setDevOtp] = useState('');
+  const [otpChannel, setOtpChannel] = useState<OtpChannel>('sms');
+  const [otpChannels, setOtpChannels] = useState<OtpChannel[]>([]);
   const [phoneVerified, setPhoneVerified] = useState(false);
 
   // PAN Verification State
@@ -99,12 +102,14 @@ export default function RegisterPage() {
     });
   }, [router]);
 
-  const sendOtp = async () => {
+  const sendOtp = async (via?: OtpChannel) => {
     const cleanPhone = formData.phone.replace(/\D/g, '');
     setLoading(true);
     try {
-      const data = await publicApi<{ otp?: string }>('/auth/otp/send', { phone: cleanPhone, purpose: 'register' });
+      const data = await publicApi<OtpSent>('/auth/otp/send', { phone: cleanPhone, purpose: 'register', ...(via ? { channel: via } : {}) });
       setDevOtp(data?.otp ?? '');
+      setOtpChannel(data?.channel ?? 'sms');
+      setOtpChannels(data?.channels ?? []);
       setOtpSent(true);
       setOtp('');
     } catch (err: any) {
@@ -346,7 +351,7 @@ export default function RegisterPage() {
                     <div>
                       <div className="flex items-center justify-between mb-2">
                         <label htmlFor="reg-otp" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                          6-digit code sent by SMS *
+                          6-digit code sent {otpChannel === 'whatsapp' ? 'on WhatsApp' : 'by SMS'} *
                         </label>
                         <button type="button" onClick={() => { setOtpSent(false); setOtp(''); setDevOtp(''); }} className="text-xs font-semibold text-brand-600 hover:underline">
                           Change number
@@ -369,6 +374,9 @@ export default function RegisterPage() {
                       <button type="button" onClick={() => void sendOtp()} disabled={loading} className="text-xs font-semibold text-brand-600 hover:underline mt-1.5">
                         Resend code
                       </button>
+                      <div className="text-xs">
+                        <OtherChannel current={otpChannel} channels={otpChannels} loading={loading} onPick={(c) => void sendOtp(c)} />
+                      </div>
                     </div>
                   )}
                 </div>
