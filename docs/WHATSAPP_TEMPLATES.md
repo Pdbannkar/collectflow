@@ -28,7 +28,7 @@ How login picks the channel (`OTP_CHANNEL` on the API):
 | `whatsapp` | WhatsApp only |
 | `sms` | SMS only (default while WhatsApp is not set up) |
 
-The login and sign-up pages always show "Didn't get it on WhatsApp? Get the code by SMS", because WhatsApp can accept a message for a number that does not use WhatsApp. That link works only if SMS (MSG91) is also set up.
+The login and sign-up pages always show "Didn't get it on WhatsApp? Get the code by SMS", because WhatsApp can accept a message for a number that does not use WhatsApp. That link works only if SMS (Renflair, MSG91 or Infobip) is also set up.
 
 ## Customer messages (Utility)
 

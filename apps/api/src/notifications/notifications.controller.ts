@@ -1,12 +1,12 @@
 ﻿import {
-  Body, Controller, ForbiddenException, Get, Headers, HttpCode, Logger, Param, Post, Query, RawBodyRequest, Req,
+  Body, Controller, ForbiddenException, Get, Headers, HttpCode, Logger, Param, Post, Query, RawBodyRequest, Req, Res,
   ServiceUnavailableException, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { TenantGuard } from '../common/guards/tenant.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -64,11 +64,23 @@ export class NotificationsHooksController {
   private readonly logger = new Logger('WhatsAppWebhook');
   constructor(private readonly svc: NotificationsService, private cfg: ConfigService) {}
 
-  /** Meta calls this once when you save the webhook URL in the app dashboard. */
+  /**
+   * Meta calls this once when you save the webhook URL in the app dashboard.
+   * Meta wants the challenge echoed back as the whole plain-text body, so this writes the
+   * response itself: going through the global TransformInterceptor would wrap it in JSON.
+   */
   @Get('whatsapp/webhook')
-  verify(@Query('hub.mode') mode: string, @Query('hub.verify_token') token: string, @Query('hub.challenge') challenge: string) {
+  verify(
+    @Query('hub.mode') mode: string,
+    @Query('hub.verify_token') token: string,
+    @Query('hub.challenge') challenge: string,
+    @Res() res: Response,
+  ) {
     const expected = this.cfg.get<string>('WHATSAPP_VERIFY_TOKEN');
-    if (mode === 'subscribe' && expected && token && safeEqual(token, expected)) return Number(challenge);
+    if (mode === 'subscribe' && expected && token && safeEqual(token, expected) && /^[\w-]{1,200}$/.test(challenge ?? '')) {
+      res.status(200).type('text/plain').send(challenge);
+      return;
+    }
     throw new UnauthorizedException('Verification failed');
   }
 
