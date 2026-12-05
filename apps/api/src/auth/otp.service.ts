@@ -21,6 +21,8 @@ export type OtpChannel = 'whatsapp' | 'sms';
  *   - "infobip" → sends through Infobip (needs INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER,
  *                 and for India the DLT ids INFOBIP_DLT_ENTITY_ID + INFOBIP_DLT_TEMPLATE_ID)
  *   - "msg91"   → sends through MSG91 (needs MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID)
+ *   - "renflair"→ sends through Renflair's OTP SMS API (needs RENFLAIR_API_KEY; Renflair uses its own
+ *                 approved sender and template, so no DLT registration of your own)
  *   - "console" → prints the OTP to the server log; refused when NODE_ENV=production
  */
 @Injectable()
@@ -68,6 +70,7 @@ export class OtpService {
     const p = this.provider;
     if (p === 'none' || (p === 'console' && this.isProduction)) return false;
     if (p === 'msg91') return !!(this.cfg.get<string>('MSG91_AUTH_KEY')?.trim() && this.cfg.get<string>('MSG91_OTP_TEMPLATE_ID')?.trim());
+    if (p === 'renflair') return !!this.cfg.get<string>('RENFLAIR_API_KEY')?.trim();
     if (p === 'infobip') return ['INFOBIP_BASE_URL', 'INFOBIP_API_KEY', 'INFOBIP_SENDER'].every((k) => !!this.cfg.get(k));
     return true;
   }
@@ -91,11 +94,12 @@ export class OtpService {
     return (['whatsapp', 'sms'] as OtpChannel[]).filter((c) => (c === 'sms' ? this.smsReady : this.waReady));
   }
 
-  private get provider(): 'infobip' | 'msg91' | 'console' | 'none' {
+  private get provider(): 'infobip' | 'msg91' | 'renflair' | 'console' | 'none' {
     // Tolerate stray spaces/quotes from dashboard copy-paste, e.g. ' "Infobip" '.
     const p = (this.cfg.get<string>('SMS_PROVIDER') || '').trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
     if (p === 'infobip') return 'infobip';
     if (p === 'msg91') return 'msg91';
+    if (p === 'renflair') return 'renflair';
     if (p === 'console' || (!p && !this.isProduction)) return 'console';
     return 'none';
   }
@@ -114,8 +118,12 @@ export class OtpService {
       const raw = this.cfg.get<string>('SMS_PROVIDER');
       this.logger.error(
         `SMS provider not configured (SMS_PROVIDER is ${raw === undefined ? 'not set' : `"${raw}"`}). ` +
-          'Set SMS_PROVIDER=msg91 (with MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID) or SMS_PROVIDER=infobip (with INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER).',
+          'Set SMS_PROVIDER=renflair (with RENFLAIR_API_KEY), SMS_PROVIDER=msg91 (with MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID) or SMS_PROVIDER=infobip (with INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER).',
       );
+      throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
+    }
+    if (p === 'renflair' && !this.cfg.get<string>('RENFLAIR_API_KEY')?.trim()) {
+      this.logger.error('Renflair settings missing: RENFLAIR_API_KEY');
       throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
     }
     if (p === 'msg91' && (!this.cfg.get<string>('MSG91_AUTH_KEY')?.trim() || !this.cfg.get<string>('MSG91_OTP_TEMPLATE_ID')?.trim())) {
@@ -218,12 +226,52 @@ export class OtpService {
     }
   }
 
+  /**
+   * Renflair OTP SMS: GET https://sms.renflair.in/V1.php?API=<key>&PHONE=<10 digits>&OTP=<code>, JSON reply.
+   * The key travels in the URL, so the URL is never logged.
+   */
+  private async sendViaRenflair(phone: string, otp: string) {
+    const base = this.cfg.get<string>('RENFLAIR_URL')?.trim() || 'https://sms.renflair.in/V1.php';
+    let body: any;
+    try {
+      const r = await axios.get(base, {
+        params: { API: this.cfg.get<string>('RENFLAIR_API_KEY')!.trim(), PHONE: phone, OTP: otp },
+        timeout: 10_000,
+        // Renflair may answer JSON as text/html: parse it ourselves.
+        responseType: 'text',
+        transformResponse: (x) => x,
+      });
+      try {
+        body = JSON.parse(r.data);
+      } catch {
+        body = r.data;
+      }
+    } catch (e: any) {
+      const status = e?.response?.status;
+      this.logger.error(`Renflair send failed: ${status ? `HTTP ${status}` : e?.code || 'network error'}`);
+      throw new ServiceUnavailableException('Could not send the OTP. Please try again in a minute.');
+    }
+    // The reply format isn't formally documented, so only clear failure signals count as failure.
+    const text = (typeof body === 'string' ? body : JSON.stringify(body ?? '')).slice(0, 300);
+    const status = String(body?.status ?? body?.Status ?? body?.return ?? '').toLowerCase();
+    const failed =
+      body?.error ||
+      body?.return === false ||
+      ['false', 'failed', 'failure', 'error'].includes(status) ||
+      /invalid|insufficient|expired|unauthori[sz]ed|not\s+allowed/i.test(text);
+    if (failed) {
+      this.logger.error(`Renflair rejected the OTP: ${text.replace(/[A-Za-z0-9]{24,}/g, '***')}`);
+      throw new ServiceUnavailableException('Could not send the OTP. Please try again in a minute.');
+    }
+  }
+
   private async sendSms(phone: string, otp: string): Promise<void> {
     if (this.provider === 'console') {
       this.logger.log(`[DEV OTP] ${phone} → ${otp}`);
       return;
     }
     if (this.provider === 'infobip') return this.sendViaInfobip(phone, otp);
+    if (this.provider === 'renflair') return this.sendViaRenflair(phone, otp);
     // MSG91 Send OTP API v5: POST /api/v5/otp?template_id=&mobile=&otp=&otp_expiry= with an "authkey" header.
     // We generate and verify the OTP ourselves, so our code is passed in `otp` and fills ##OTP## in the
     // MSG91 template (which is linked to your DLT template in the MSG91 panel).

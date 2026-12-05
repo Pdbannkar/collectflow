@@ -22,7 +22,9 @@ services:
       - key: OTP_PEPPER
         generateValue: true
       - key: SMS_PROVIDER
-        sync: false # "msg91" or "infobip", set in the Render dashboard
+        sync: false # "renflair", "msg91" or "infobip", set in the Render dashboard
+      - key: RENFLAIR_API_KEY
+        sync: false # secret: set in the Render dashboard only
       - key: MSG91_AUTH_KEY
         sync: false # secret: set in the Render dashboard only
       - key: MSG91_OTP_TEMPLATE_ID
