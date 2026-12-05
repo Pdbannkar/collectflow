@@ -115,9 +115,15 @@ export class OtpService {
     }
     const p = this.provider;
     if (p === 'none' || (p === 'console' && this.isProduction)) {
-      const raw = this.cfg.get<string>('SMS_PROVIDER');
+      // Never echo an unknown value: a secret pasted into the wrong variable would end up in the logs.
+      const raw = (this.cfg.get<string>('SMS_PROVIDER') ?? '').trim();
+      const shown = !raw
+        ? 'not set'
+        : /^(renflair|msg91|infobip|console|none)$/i.test(raw)
+          ? `"${raw}"`
+          : `an unrecognised value, ${raw.length} characters long`;
       this.logger.error(
-        `SMS provider not configured (SMS_PROVIDER is ${raw === undefined ? 'not set' : `"${raw}"`}). ` +
+        `SMS provider not configured (SMS_PROVIDER is ${shown}). ` +
           'Set SMS_PROVIDER=renflair (with RENFLAIR_API_KEY), SMS_PROVIDER=msg91 (with MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID) or SMS_PROVIDER=infobip (with INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER).',
       );
       throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
