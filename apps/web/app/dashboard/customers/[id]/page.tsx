@@ -254,7 +254,7 @@ function MessageLog({ customerId }: { customerId: string }) {
 }
 
 function PlanStatement({ plan, dues }: { plan: Plan; dues: Due[] }) {
-  const { statusOf, outstandingOf, cfg, settings, now, approveMandate, setMandateStatus, showToast, waiveLateFee } = useStore();
+  const { statusOf, outstandingOf, cfg, settings, now, approveMandate, setMandateStatus, showToast, waiveLateFee, live, requestMandate, cancelMandate } = useStore();
   const [open, setOpen] = useState<string | null>(null);
   const sorted = [...dues].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   // Show history + the next 2 upcoming ones
@@ -290,19 +290,31 @@ function PlanStatement({ plan, dues }: { plan: Plan; dues: Due[] }) {
                 )}
               </div>
               <div className="flex flex-wrap gap-2 mt-2 print:hidden">
-                {m.status === 'PENDING' && (
+                {live ? (
                   <>
-                    <SmallBtn onClick={() => showToast('AutoPay approval link sent again on WhatsApp.')}>Resend link</SmallBtn>
-                    <SmallBtn demo onClick={() => approveMandate(plan.id)}>Customer approved</SmallBtn>
+                    {m.status === 'PENDING' && <SmallBtn onClick={() => requestMandate(plan.id)}>Copy approval link</SmallBtn>}
+                    {(m.status === 'PAUSED' || m.status === 'REVOKED') && <SmallBtn onClick={() => requestMandate(plan.id)}>New AutoPay link</SmallBtn>}
+                    {(m.status === 'ACTIVE' || m.status === 'PENDING') && !m.locked && (
+                      <SmallBtn onClick={() => { if (window.confirm('Cancel AutoPay for this plan? You will need to collect future payments manually.')) void cancelMandate(plan.id); }}>Cancel AutoPay</SmallBtn>
+                    )}
                   </>
-                )}
-                {m.status === 'ACTIVE' && !m.locked && (
-                  <SmallBtn demo onClick={() => setMandateStatus(plan.id, 'PAUSED')}>Customer pauses</SmallBtn>
-                )}
-                {(m.status === 'PAUSED' || m.status === 'REVOKED') && (
+                ) : (
                   <>
-                    <SmallBtn onClick={() => showToast('Request to turn AutoPay back on sent on WhatsApp.')}>Ask to resume</SmallBtn>
-                    <SmallBtn demo onClick={() => setMandateStatus(plan.id, 'ACTIVE')}>Customer resumed</SmallBtn>
+                    {m.status === 'PENDING' && (
+                      <>
+                        <SmallBtn onClick={() => showToast('AutoPay approval link sent again on WhatsApp.')}>Resend link</SmallBtn>
+                        <SmallBtn demo onClick={() => approveMandate(plan.id)}>Customer approved</SmallBtn>
+                      </>
+                    )}
+                    {m.status === 'ACTIVE' && !m.locked && (
+                      <SmallBtn demo onClick={() => setMandateStatus(plan.id, 'PAUSED')}>Customer pauses</SmallBtn>
+                    )}
+                    {(m.status === 'PAUSED' || m.status === 'REVOKED') && (
+                      <>
+                        <SmallBtn onClick={() => showToast('Request to turn AutoPay back on sent on WhatsApp.')}>Ask to resume</SmallBtn>
+                        <SmallBtn demo onClick={() => setMandateStatus(plan.id, 'ACTIVE')}>Customer resumed</SmallBtn>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -373,6 +385,7 @@ function PlanStatement({ plan, dues }: { plan: Plan; dues: Due[] }) {
                               {a.reason && ` · ${a.reason}`}
                             </li>
                           ))}
+                          {d.processing && <li className="text-amber-700 font-semibold">⏳ AutoPay debit is with the bank · result usually within 10 minutes</li>}
                           {d.collections.map((k) => (
                             <li key={k.id}>
                               <span className="text-emerald-700 font-semibold">✓ {k.mode}</span> · {formatCurrency(k.amount)} received {shortDate(k.date)}

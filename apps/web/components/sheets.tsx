@@ -58,10 +58,10 @@ function CustomerSheet() {
     }
   };
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    const c = addCustomer({
+    const c = await addCustomer({
       name: name.trim(),
       phone,
       refId: refId.trim() || undefined,
@@ -69,7 +69,7 @@ function CustomerSheet() {
       pan: pan.trim().toUpperCase() || undefined,
       panVerified: panState === 'ok',
     });
-    setSaved({ id: c.id, name: c.name });
+    if (c) setSaved({ id: c.id, name: c.name });
   };
 
   if (saved) {
@@ -178,11 +178,10 @@ function PlanSheet({ customerId }: { customerId?: string }) {
   const valid = !!cust && amt > 0 && (openEnded || count > 0) && name.trim().length > 0;
   const lastDate = useMemo(() => addPeriods(start, freq, count - 1), [start, freq, count]);
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    addPlan({ customerId: cust, name: name.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay });
-    closeSheet();
+    if (await addPlan({ customerId: cust, name: name.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay })) closeSheet();
   };
 
   if (customers.length === 0) {

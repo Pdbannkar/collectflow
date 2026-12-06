@@ -12,7 +12,7 @@ const AUTO_EVENTS: NotifyEvent[] = [
 ];
 
 export default function SettingsPage() {
-  const { settings, updateSettings, loadSample, resetDemo, cfg } = useStore();
+  const { settings, updateSettings, loadSample, resetDemo, cfg, live } = useStore();
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -55,7 +55,7 @@ export default function SettingsPage() {
             );
           })}
         </div>
-        <div className="flex flex-wrap gap-2 mt-4">
+        <div className={cn('flex flex-wrap gap-2 mt-4', live && 'hidden')}>
           <button type="button" onClick={() => loadSample(settings.industry)} className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             Load sample {cfg.label} data
           </button>

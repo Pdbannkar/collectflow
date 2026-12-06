@@ -162,7 +162,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       {/* ─── Main ─── */}
       <div className="flex-1 flex flex-col min-w-0">
-        <SampleDataBanner demo={demo} />
+        {demo && <SampleDataBanner demo={demo} />}
         <header className="h-14 lg:h-16 bg-white/70 backdrop-blur-xl border-b border-slate-200/70 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2 lg:hidden">
             <BrandIcon className="w-8 h-8" />

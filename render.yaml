@@ -63,5 +63,11 @@ services:
         generateValue: true # header x-cron-secret for POST /api/v1/notifications/cron/daily
       - key: TRUST_PROXY_HOPS
         value: 1
-      - key: CASHFREE_ENVIRONMENT
-        value: sandbox
+      - key: PAYU_MERCHANT_KEY
+        sync: false # secret: set in the Render dashboard only
+      - key: PAYU_SALT
+        sync: false # secret: set in the Render dashboard only
+      - key: PAYU_ENV
+        value: test # "production" only after PayU approves live AutoPay and split settlement
+      - key: PAYU_MANDATE_REG_AMOUNT
+        value: "1.00" # amount charged when the customer approves AutoPay (confirm with PayU)

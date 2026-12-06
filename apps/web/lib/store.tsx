@@ -8,6 +8,8 @@ import {
 } from './engine';
 import { INDUSTRIES, IndustryConfig, Industry, SAMPLE } from './industry';
 import { newStatusToken } from './status-view';
+import { api } from './auth';
+import { useSession } from '@/components/auth-gate';
 import type { NotifyEvent, SentMessage } from './engine';
 
 export * from './engine';
@@ -188,8 +190,16 @@ interface StoreValue extends Data {
   /** Unpaid dues of a customer, oldest first (excluding future dues) */
   openDues: (customerId?: string) => Due[];
 
-  addCustomer: (c: Omit<Customer, 'id'>) => Customer;
-  addPlan: (p: { customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean }) => Plan;
+  /** true for a signed-in business (data lives on the server); false for the sample-data demo */
+  live: boolean;
+  /** true until the first server load finishes (live only) */
+  loading: boolean;
+  addCustomer: (c: Omit<Customer, 'id'>) => Promise<Customer | null>;
+  addPlan: (p: { customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean }) => Promise<boolean>;
+  /** Live: a fresh (or the pending) PayU AutoPay approval link for the plan */
+  requestMandate: (planId: string) => Promise<string | null>;
+  /** Live: business cancels AutoPay at PayU */
+  cancelMandate: (planId: string) => Promise<void>;
   togglePlan: (id: string) => void;
   approveMandate: (planId: string) => void;
   setMandateStatus: (planId: string, status: 'PAUSED' | 'REVOKED' | 'ACTIVE') => void;
@@ -227,25 +237,50 @@ function initialIndustry(): Industry {
   return 'EDUCATION';
 }
 
+const EMPTY: Data = { settings: DEFAULT_SETTINGS, customers: [], plans: [], dues: [], oneTimes: [], messages: [] };
+
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<Data>(() => seed(initialIndustry()));
+  const { demo } = useSession();
+  const live = !demo;
+  const [data, setData] = useState<Data>(() => (live ? EMPTY : seed(initialIndustry())));
   const [now, setNow] = useState(() => new Date());
   const [loaded, setLoaded] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [toast, setToast] = useState('');
 
-  // Load saved data, then keep the AutoPay engine ticking every minute.
+  /** Live: reload everything from the server (after every change, and every minute). */
+  const reload = useCallback(async () => {
+    const d = await api<Data>('/workspace');
+    setData({ ...d, messages: d.messages ?? [] });
+    setNow(new Date());
+  }, []);
+
+  // Live: load from the server and refresh every minute (AutoPay runs on the server).
   useEffect(() => {
+    if (!live) return;
+    let stop = false;
+    const load = () => reload().catch((e) => !stop && setToast(e?.message || 'Could not load your data.')).finally(() => !stop && setLoaded(true));
+    load();
+    const id = window.setInterval(load, 60_000);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+    };
+  }, [live, reload]);
+
+  // Demo: load saved sample data, then keep the simulated AutoPay engine ticking every minute.
+  useEffect(() => {
+    if (live) return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) setData(migrate(JSON.parse(raw)));
       else setData((d) => migrate(d));
     } catch {}
     setLoaded(true);
-  }, []);
+  }, [live]);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || live) return;
     const tick = () => {
       const t = new Date();
       setNow(t);
@@ -258,11 +293,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     tick();
     const id = window.setInterval(tick, 60_000);
     return () => window.clearInterval(id);
-  }, [loaded]);
+  }, [loaded, live]);
 
   useEffect(() => {
-    if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  }, [data, loaded]);
+    if (loaded && !live) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }, [data, loaded, live]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -308,21 +343,67 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     const name = (id: string) => customerById(id)?.name ?? 'customer';
 
+    /** Live: run an API call, reload the data, and toast the result or the server's error. */
+    const call = async <T,>(fn: () => Promise<T>, ok?: string | ((r: T) => string)): Promise<T | null> => {
+      try {
+        const r = await fn();
+        await reload().catch(() => undefined);
+        if (ok) showToast(typeof ok === 'function' ? ok(r) : ok);
+        return r;
+      } catch (e: any) {
+        showToast(e?.message || 'Something went wrong. Please try again.');
+        return null;
+      }
+    };
+
+    const copyLink = async (url: string, who: string) => {
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast(`AutoPay link copied. Send it to ${who} on WhatsApp.`);
+      } catch {
+        showToast(`AutoPay link: ${url}`);
+      }
+    };
+
     return {
       ...data,
       now,
       cfg,
+      live,
+      loading: live && !loaded,
       payments,
       alerts: buildAlerts(data, now),
       customerById, planById, dueById, statusOf, outstandingOf, scoreOf, openDues,
 
-      addCustomer: (c) => {
+      addCustomer: async (c) => {
+        if (live) return call(() => api<Customer>('/workspace/customers', { method: 'POST', json: c }));
         const created = { ...c, id: uid('C') };
         setData((d) => ({ ...d, customers: [created, ...d.customers] }));
         return created;
       },
 
-      addPlan: ({ autopay, ...p }) => {
+      requestMandate: async (planId) => {
+        if (!live) return null;
+        const plan = planById(planId);
+        const r = await call(() => api<{ url: string }>(`/workspace/plans/${planId}/mandate`, { method: 'POST', json: { locked: cfg.lockedMandate } }));
+        if (r?.url) await copyLink(r.url, name(plan?.customerId ?? ''));
+        return r?.url ?? null;
+      },
+
+      cancelMandate: async (planId) => {
+        if (!live) return;
+        await call(() => api(`/workspace/plans/${planId}/mandate`, { method: 'DELETE' }), 'AutoPay cancelled. Collect future payments manually.');
+      },
+
+      addPlan: async ({ autopay, ...p }) => {
+        if (live) {
+          const r = await call(
+            () => api<{ id: string; approvalUrl?: string }>('/workspace/plans', { method: 'POST', json: { ...p, autopay, locked: cfg.lockedMandate } }),
+            autopay ? undefined : `Plan created for ${name(p.customerId)}.`,
+          );
+          if (r?.approvalUrl) await copyLink(r.approvalUrl, name(p.customerId));
+          return !!r;
+        }
         const created: Plan = {
           ...p,
           id: uid('P'),
@@ -334,13 +415,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
         setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...buildDues(created, [], new Date())] }));
         showToast(autopay ? `Plan created. AutoPay approval link sent to ${name(p.customerId)} on WhatsApp.` : `Plan created for ${name(p.customerId)}.`);
-        return created;
+        return true;
       },
 
-      togglePlan: (id) =>
-        setData((d) => ({ ...d, plans: d.plans.map((p) => (p.id === id ? { ...p, status: p.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' } : p)) })),
+      togglePlan: (id) => {
+        if (live) {
+          void call(() => api(`/workspace/plans/${id}/toggle`, { method: 'POST' }));
+          return;
+        }
+        setData((d) => ({ ...d, plans: d.plans.map((p) => (p.id === id ? { ...p, status: p.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' } : p)) }));
+      },
 
       approveMandate: (planId) => {
+        if (live) return;
         const t = new Date().toISOString();
         setData((d) => runAutopay({
           ...d,
@@ -351,7 +438,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       setMandateStatus: (planId, status) => {
         const plan = planById(planId);
-        if (!plan?.mandate) return;
+        if (live || !plan?.mandate) return;
         if (plan.mandate.locked && status !== 'ACTIVE') {
           showToast('This is a locked (irrevocable) mandate. The customer cannot pause or cancel it.');
           return;
@@ -368,6 +455,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const due = dueById(dueId);
         const plan = due && planById(due.planId);
         if (!due || !plan) return;
+        if (live) {
+          void call(
+            () => api<{ status: string; reason?: string }>(`/workspace/dues/${dueId}/rehit`, { method: 'POST' }),
+            (r) => r.status === 'SUCCESS' ? `₹${due.amount.toLocaleString('en-IN')} collected from ${name(due.customerId)} by AutoPay.`
+              : r.status === 'FAILED' ? `Bounced again: ${r.reason ?? 'declined by the bank'}.`
+              : 'Debit sent to the bank. The result usually comes back within 10 minutes.',
+          );
+          return;
+        }
         if (!canDebit(plan)) return showToast('AutoPay is not active for this plan.');
         if (due.attempts.length >= MAX_ATTEMPTS) return showToast('All 4 AutoPay attempts are used for this payment. Send a payment link or collect manually.');
         const t = new Date();
@@ -385,6 +481,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
 
       collect: ({ customerId, dueId, amount, date, mode, ref, by, note }) => {
+        if (live) {
+          // Same allocation as the demo: the chosen due first, then later unpaid dues of that plan.
+          const allocations: { dueId: string; amount: number }[] = [];
+          if (dueId) {
+            const first = dueById(dueId);
+            let left = amount;
+            const order = data.dues
+              .filter((x) => first && x.planId === first.planId && (x.id === dueId || x.dueDate > first.dueDate))
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+            for (const x of order) {
+              if (left <= 0) break;
+              const need = outstanding(x, data.settings, new Date());
+              if (need <= 0) continue;
+              const pay = Math.min(need, left);
+              left -= pay;
+              allocations.push({ dueId: x.id, amount: pay });
+            }
+          }
+          void call(
+            () => api('/workspace/collections', { method: 'POST', json: { customerId, amount, date, mode, ref, by, note, allocations } }),
+            `₹${amount.toLocaleString('en-IN')} received from ${name(customerId)} (${mode}).`,
+          );
+          return;
+        }
         const recordedAt = new Date().toISOString();
         setData((d) => {
           if (!dueId) {
@@ -414,40 +534,67 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
 
       setPromise: (dueId, date, note) => {
+        if (live) {
+          void call(() => api(`/workspace/dues/${dueId}/promise`, { method: 'PUT', json: { date, note } }), 'Promise saved.');
+          return;
+        }
         setData((d) => ({ ...d, dues: d.dues.map((x) => (x.id === dueId ? { ...x, promise: { date, note, madeOn: toISODate(new Date()) } } : x)) }));
         showToast(`Promise saved. We'll remind you on ${new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.`);
       },
 
-      clearPromise: (dueId) => setData((d) => ({ ...d, dues: d.dues.map((x) => (x.id === dueId ? { ...x, promise: undefined } : x)) })),
+      clearPromise: (dueId) => {
+        if (live) {
+          void call(() => api(`/workspace/dues/${dueId}/promise`, { method: 'DELETE' }));
+          return;
+        }
+        setData((d) => ({ ...d, dues: d.dues.map((x) => (x.id === dueId ? { ...x, promise: undefined } : x)) }));
+      },
 
       waiveLateFee: (dueId) => {
+        if (live) {
+          void call(() => api(`/workspace/dues/${dueId}/waive`, { method: 'POST' }), 'Late fee waived.');
+          return;
+        }
         setData((d) => ({ ...d, dues: d.dues.map((x) => (x.id === dueId ? { ...x, lateFeeWaived: true } : x)) }));
         showToast('Late fee waived.');
       },
 
       sendPaymentLink: (dueId) => {
         const due = dueById(dueId);
+        if (live) return showToast('PayU payment links are coming soon. For now, collect this payment manually.');
         if (due) showToast(`PayU payment link for ₹${outstanding(due, s, new Date()).toLocaleString('en-IN')} sent to ${name(due.customerId)} on WhatsApp.`);
       },
 
-      remind: (customerId) => showToast(`Reminder sent to ${name(customerId)} on WhatsApp.`),
+      remind: (customerId) =>
+        showToast(live ? 'Automatic WhatsApp reminders start once WhatsApp is approved. Use "Send status on WhatsApp" for now.' : `Reminder sent to ${name(customerId)} on WhatsApp.`),
 
       rotateStatusLink: (planId) => {
+        if (live) {
+          void call(() => api(`/notifications/plans/${planId}/status-link/rotate`, { method: 'POST' }), 'New status link created. The old link no longer works.');
+          return;
+        }
         setData((d) => ({ ...d, plans: d.plans.map((p) => (p.id === planId ? { ...p, statusToken: newStatusToken() } : p)) }));
         showToast('New status link created. The old link no longer works.');
       },
 
-      logMessage: (m) =>
-        setData((d) => ({ ...d, messages: [{ ...m, id: uid('M'), at: new Date().toISOString() }, ...(d.messages ?? [])] })),
+      logMessage: (m) => {
+        setData((d) => ({ ...d, messages: [{ ...m, id: uid('M'), at: new Date().toISOString() }, ...(d.messages ?? [])] }));
+        if (live) void api('/workspace/messages', { method: 'POST', json: m }).catch(() => undefined);
+      },
 
-      updateSettings: (patch) => setData((d) => ({ ...d, settings: { ...d.settings, ...patch } })),
+      updateSettings: (patch) => {
+        setData((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
+        if (live) void call(() => api('/workspace/settings', { method: 'PUT', json: patch }));
+      },
 
       loadSample: (industry) => {
+        if (live) return;
         setData(seed(industry, new Date()));
         showToast(`Sample ${INDUSTRIES[industry].label} data loaded.`);
       },
 
       resetDemo: () => {
+        if (live) return;
         setData(seed(s.industry, new Date()));
         showToast('Demo data reset.');
       },
@@ -458,7 +605,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       toast,
       showToast,
     };
-  }, [data, now, sheet, toast, showToast]);
+  }, [data, now, sheet, toast, showToast, live, loaded, reload]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

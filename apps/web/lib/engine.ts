@@ -34,6 +34,8 @@ export interface Mandate {
   umrn: string;
   createdAt: string; // ISO
   activeSince?: string; // ISO, set when the customer approves
+  /** Live accounts: the PayU approval link to send the customer while the mandate is pending */
+  approvalUrl?: string;
 }
 
 export interface Plan {
@@ -89,6 +91,8 @@ export interface Due {
   collections: Collection[];
   lateFeeWaived?: boolean;
   promise?: Promise2Pay;
+  /** Live accounts: an AutoPay debit is with the bank and the result is not back yet */
+  processing?: boolean;
 }
 
 export interface OneTime {
