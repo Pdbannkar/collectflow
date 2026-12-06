@@ -885,7 +885,7 @@ export default function MarketingLandingPage() {
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 pt-6 border-t border-slate-900 text-center text-slate-500 text-[11px]">
           © {new Date().getFullYear()} CollectFlow by{' '}
-          <a href="https://unicorntechlabs.in" className="hover:text-white underline">Unicorn Techlabs</a>. All rights reserved. Not a banking company or NBFC.
+          <a href="https://unicorntechlabs.online" className="hover:text-white underline">Unicorn Techlabs</a>. All rights reserved. Not a banking company or NBFC.
           <span className="block mt-2 space-x-4">
             <Link href="/privacy" className="hover:text-white">Privacy Policy</Link>
             <Link href="/terms" className="hover:text-white">Terms of Service</Link>

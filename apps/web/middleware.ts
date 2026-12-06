@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { COMPANY_HOSTS } from './lib/company';
 
 /**
- * unicorntechlabs.in shows the company site; every other host (collectflow.unicorntechlabs.in,
+ * unicorntechlabs.online shows the company site; every other host (collectflow.unicorntechlabs.online,
  * the vercel.app address, localhost) shows CollectFlow as before.
  */
 export function middleware(req: NextRequest) {
@@ -14,7 +14,7 @@ export function middleware(req: NextRequest) {
   if (pathname === '/company' || pathname === '/privacy' || pathname === '/terms') return NextResponse.next();
 
   // Product pages (login, dashboard, status links...) live on the product's own subdomain.
-  const target = new URL(req.nextUrl.pathname + req.nextUrl.search, 'https://collectflow.unicorntechlabs.in');
+  const target = new URL(req.nextUrl.pathname + req.nextUrl.search, 'https://collectflow.unicorntechlabs.online');
   return NextResponse.redirect(target, 308);
 }
 
