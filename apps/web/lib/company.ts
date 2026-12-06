@@ -4,13 +4,15 @@
  * business registration certificate: Meta's business verification compares them.
  */
 export const COMPANY = {
-  name: 'Unicorn Techlabs',
+  name: 'Unicorn TechLabs',
+  /** Registered business that owns the Unicorn TechLabs brand. */
+  legalEntity: 'Pranaav Enterprises',
   type: 'Sole proprietorship',
   domain: 'unicorntechlabs.online',
   website: 'https://unicorntechlabs.online',
-  email: 'contact@unicorntechlabs.online',
+  email: 'info@unicorntechlabs.online',
   phone: '+91 92253 60567',
-  addressLines: ['Khadakwasla', 'Pune 411024', 'Maharashtra, India'],
+  addressLines: ['Milkat No. 862, Near Laman Wasti', 'Khadakwasla, Pune 411024', 'Maharashtra, India'],
   city: 'Pune',
 };
 

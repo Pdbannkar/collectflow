@@ -8,7 +8,7 @@ export default function TermsPage() {
   return (
     <LegalPage title="Terms of Service" updated="6 December 2026">
       <p>
-        These terms apply to the software products of {COMPANY.name}, a {COMPANY.type.toLowerCase()} based in{' '}
+        These terms apply to the software products of {COMPANY.name}, a brand of {COMPANY.legalEntity} (a {COMPANY.type.toLowerCase()}) based in{' '}
         {COMPANY.city}, India, including CollectFlow. By creating an account or using a product you agree to them.
       </p>
 
