@@ -8,7 +8,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy Policy" updated="6 December 2026">
       <p>
-        This policy explains how {COMPANY.name} (&quot;we&quot;, &quot;us&quot;), a brand of {COMPANY.legalEntity} (a {COMPANY.type.toLowerCase()}) based in{' '}
+        This policy explains how {COMPANY.name} (&quot;we&quot;, &quot;us&quot;), based in{' '}
         {COMPANY.city}, India, handles personal data in its products, including CollectFlow. It is written to meet the
         Digital Personal Data Protection Act, 2023 and the Information Technology Act, 2000.
       </p>

@@ -5,8 +5,6 @@
  */
 export const COMPANY = {
   name: 'Unicorn TechLabs',
-  /** Registered business that owns the Unicorn TechLabs brand. */
-  legalEntity: 'Pranaav Enterprises',
   type: 'Sole proprietorship',
   domain: 'unicorntechlabs.online',
   website: 'https://unicorntechlabs.online',

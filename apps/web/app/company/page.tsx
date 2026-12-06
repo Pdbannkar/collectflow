@@ -73,7 +73,7 @@ export default function CompanyPage() {
             <div>
               <h3 className="font-bold">Who we are</h3>
               <p className="mt-2 text-sm text-slate-600">
-                {COMPANY.name} is a brand of {COMPANY.legalEntity}, a {COMPANY.type.toLowerCase()} registered in India.
+                {COMPANY.name} is a technology firm registered in India.
               </p>
             </div>
           </div>
@@ -84,7 +84,7 @@ export default function CompanyPage() {
           <dl className="mt-6 grid gap-6 sm:grid-cols-3 text-sm">
             <div>
               <dt className="font-semibold text-slate-500">Business name</dt>
-              <dd className="mt-1">{COMPANY.name} ({COMPANY.legalEntity})</dd>
+              <dd className="mt-1">{COMPANY.name}</dd>
             </div>
             <div>
               <dt className="font-semibold text-slate-500">Address</dt>
