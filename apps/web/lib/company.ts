@@ -10,7 +10,7 @@ export const COMPANY = {
   website: 'https://unicorntechlabs.online',
   email: 'info@unicorntechlabs.online',
   phone: '+91 92253 60567',
-  addressLines: ['Milkat No. 862, Near Laman Wasti', 'Khadakwasla, Pune 411024', 'Maharashtra, India'],
+  addressLines: ['Milkat No 862, Near Bailgadi Kharkhana, Laman Wasti', 'Khadakwasla, Haveli, Pune 411024', 'Maharashtra, India'],
   city: 'Pune',
 };
 
