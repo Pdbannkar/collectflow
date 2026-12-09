@@ -139,6 +139,30 @@ export class PayuClient {
     return this.command<any>('check_mandate_status', { authpayuid });
   }
 
+  /**
+   * Whether PayU really registered a UPI AutoPay mandate for this payu id. A plain one-time payment
+   * (e.g. when SI is not enabled on the account) also comes back "success" from verify_payment,
+   * so that alone is not proof. `summary` holds only status words, for the logs.
+   */
+  async mandateRegistered(authpayuid: string): Promise<{ active: boolean; summary: string }> {
+    const data = await this.mandateStatus(authpayuid).catch((e: any) => ({ error: String(e?.message ?? e) }));
+    const words: string[] = [];
+    const walk = (v: any, depth = 0) => {
+      if (v == null || depth > 3) return;
+      if (typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) {
+          if (/status|state|msg|message|error/i.test(k) && (typeof x === 'string' || typeof x === 'number')) words.push(`${k}=${String(x).slice(0, 60)}`);
+          else walk(x, depth + 1);
+        }
+      }
+    };
+    walk(data);
+    const summary = words.join(', ').slice(0, 300) || 'no status in response';
+    const active = words.some((w) => /=(active|registered|success|authorized|authorised)$/i.test(w))
+      && !words.some((w) => /=(failed|failure|not found|invalid|inactive|revoked|cancelled)/i.test(w));
+    return { active, summary };
+  }
+
   async revokeMandate(authpayuid: string) {
     const data = await this.command<any>('mandate_revoke', { authpayuid });
     return { ok: Number(data?.status) === 1, raw: data };

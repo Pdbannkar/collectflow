@@ -198,6 +198,16 @@ button{background:#4f46e5;color:#fff;border:0;border-radius:12px;padding:14px 22
 
     if (v.status === 'success' && v.mihpayid) {
       if (m.status !== 'ACTIVE') {
+        // A successful payment is not proof of a mandate: confirm it with PayU first.
+        const check = await this.payu.mandateRegistered(v.mihpayid);
+        this.logger.log(`Mandate check for ${m.id}: ${check.active ? 'registered' : 'NOT registered'} (${check.summary})`);
+        if (!check.active) {
+          await this.prisma.mandate.update({
+            where: { id: m.id },
+            data: { status: 'FAILED', raw: { registration: { txnid, mihpayid: v.mihpayid, mandateCheck: check.summary } } },
+          });
+          return back(false);
+        }
         await this.prisma.mandate.update({
           where: { id: m.id },
           data: { status: 'ACTIVE', providerMandateId: v.mihpayid, activatedAt: new Date(), raw: { registration: { txnid, mihpayid: v.mihpayid } } },
