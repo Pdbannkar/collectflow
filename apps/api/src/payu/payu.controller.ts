@@ -26,9 +26,10 @@ export class PayuController {
   async mandate(@Param('token') token: string, @Res() res: Response) {
     try {
       const page = await this.svc.mandatePage(token);
+      // form-action also covers redirects: live checkout (secure.payu.in) moves on to api.payu.in.
       const csp = page.done
         ? "default-src 'none'; style-src 'unsafe-inline'"
-        : `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${page.nonce}'; form-action ${new URL(page.action).origin}`;
+        : `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${page.nonce}'; form-action ${new URL(page.action).origin} https://*.payu.in`;
       res.status(200).setHeader('Content-Security-Policy', csp).setHeader('Cache-Control', 'no-store').type('html').send(page.html);
     } catch (e: any) {
       const status = e?.getStatus?.() ?? 500;

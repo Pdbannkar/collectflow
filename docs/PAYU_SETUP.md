@@ -19,9 +19,36 @@ Run `packages/database/prisma/sql/2026-12-07_payu_autopay.sql` on the Supabase d
 | `PAYU_MANDATE_REG_AMOUNT` | `1.00` (amount charged when the customer approves; confirm with PayU) |
 | `APP_URL` | the CollectFlow web address, e.g. `https://collectflow.unicorntechlabs.online` |
 
+### Change or regenerate the PayU key and salt
+
+Do this yourself; never paste the key or salt into chat, code, or a file.
+
+1. **PayU dashboard** → make sure the **Test mode** switch is on (top of the page) → *Developers* (or
+   *Settings*) → **API Keys** → *Regenerate*. Copy the **Key** (short, about 6–8 characters) and the
+   **Salt v1** (long). Don't use the Client ID / Client Secret: those are for a different PayU API.
+   Regenerating stops the old salt working at once, so AutoPay links fail until step 3 is done.
+2. **Render** → `collectflow-api` service → **Environment** → *Edit*:
+   - `PAYU_MERCHANT_KEY` = the Key
+   - `PAYU_SALT` = the Salt v1
+   - `PAYU_ENV` = `test` while using test keys (`production` only with live keys)
+3. Press **Save, rebuild, and deploy** (plain *Save* does not restart the API, so the old key stays in use).
+   Wait until the deploy shows **Live** (2–4 minutes).
+4. **Check it**: open any pending AutoPay approval link (`<APP_URL>/api/payu/mandate/<token>`).
+   - PayU's payment page opens → the key works.
+   - "AutoPay is not available yet" → a variable is missing or the deploy hasn't finished.
+   - PayU shows an error like *invalid key* or *hash mismatch* → the key and salt are from different
+     modes (one test, one live) or were copied with a space; repeat steps 1–3.
+5. In the PayU test page, pay with UPI ID **`anything@payu`** to approve the test mandate.
+
+Test keys go with `PAYU_ENV=test`; live keys go with `PAYU_ENV=production`. Mixing them always fails.
+
 ## 3. PayU dashboard
 
 - **Webhook URL** (payment success and failure): `<APP_URL>/api/payu/webhook`
+  — today that is `https://collectflow-theta.vercel.app/api/payu/webhook`.
+  In the dashboard: *Settings* → *Webhooks* → add it for **Successful payment** and **Failed payment**.
+- Success and failure return pages need no dashboard setting: the API sends
+  `<APP_URL>/api/payu/return` with every request.
 - Ask PayU to enable on the account: **UPI AutoPay / recurring (SI)**, **split settlement (aggregator)**,
   and **irrevocable mandates** if lending businesses will use locked EMIs.
 - For each business, PayU creates a **child merchant** (their bank account, KYC). Save the child key
