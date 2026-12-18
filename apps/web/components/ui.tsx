@@ -104,9 +104,9 @@ export function PrimaryButton({ className, ...props }: React.ButtonHTMLAttribute
 }
 
 const STATUS: Record<PayStatus, { label: string; cls: string }> = {
-  SUCCESS: { label: 'Paid', cls: 'bg-[#E6F9F0] text-[#0F9D58] ring-[#0F9D58]/20' },
-  PENDING: { label: 'Waiting', cls: 'bg-[#FEF3C7] text-[#D97706] ring-[#D97706]/20' },
-  FAILED: { label: 'Failed', cls: 'bg-[#FEE2E2] text-[#DC2626] ring-[#DC2626]/20' },
+  SUCCESS: { label: 'Paid', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  PENDING: { label: 'Waiting', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
+  FAILED: { label: 'Failed', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
 };
 
 export function StatusBadge({ status }: { status: PayStatus }) {
@@ -115,11 +115,11 @@ export function StatusBadge({ status }: { status: PayStatus }) {
 }
 
 const DUE_STATUS: Record<DueStatus, { label: string; cls: string }> = {
-  PAID: { label: 'Paid', cls: 'bg-[#E6F9F0] text-[#0F9D58] ring-[#0F9D58]/20' },
+  PAID: { label: 'Paid', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   UPCOMING: { label: 'Upcoming', cls: 'bg-slate-100 text-slate-600 ring-slate-200' },
-  DUE: { label: 'Due', cls: 'bg-[#FEF3C7] text-[#D97706] ring-[#D97706]/20' },
+  DUE: { label: 'Due', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
   BOUNCED: { label: 'Bounced · retrying', cls: 'bg-orange-50 text-orange-700 ring-orange-200' },
-  OVERDUE: { label: 'Overdue', cls: 'bg-[#FEE2E2] text-[#DC2626] ring-[#DC2626]/20' },
+  OVERDUE: { label: 'Overdue', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
 };
 
 export function DueBadge({ status, label }: { status: DueStatus; label?: string }) {
@@ -216,7 +216,7 @@ export function StatCard({ icon, tone, label, value, note }: { icon: React.React
         <span className="text-sm font-medium text-slate-500">{label}</span>
         <IconChip tone={tone}>{icon}</IconChip>
       </div>
-      <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-2 tracking-tight tabular-nums">{value}</div>
+      <div className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-2 tracking-tight">{value}</div>
       {note && <div className={cn('text-xs font-semibold mt-1', CHIP_TONES[tone].split(' ')[1])}>{note}</div>}
     </Card>
   );

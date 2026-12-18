@@ -17,7 +17,7 @@ export const istMinutes = (d: Date) => {
   return t.getUTCHours() * 60 + t.getUTCMinutes();
 };
 
-export type Freq = 'DAILY' | 'WEEKLY' | 'FORTNIGHTLY' | 'MONTHLY' | 'QUARTERLY';
+export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY';
 
 /** yyyy-mm-dd plus n periods (month arithmetic like the dashboard's addPeriods). */
 export function addPeriodsYmd(start: string, freq: Freq, n: number): string {
@@ -25,7 +25,6 @@ export function addPeriodsYmd(start: string, freq: Freq, n: number): string {
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (freq === 'DAILY') dt.setUTCDate(dt.getUTCDate() + n);
   if (freq === 'WEEKLY') dt.setUTCDate(dt.getUTCDate() + 7 * n);
-  if (freq === 'FORTNIGHTLY') dt.setUTCDate(dt.getUTCDate() + 14 * n);
   if (freq === 'MONTHLY') dt.setUTCMonth(dt.getUTCMonth() + n);
   if (freq === 'QUARTERLY') dt.setUTCMonth(dt.getUTCMonth() + 3 * n);
   return dt.toISOString().slice(0, 10);

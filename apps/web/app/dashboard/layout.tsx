@@ -5,20 +5,19 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Home, Users, CalendarClock, Receipt, BarChart3, Settings, LogOut, Bell, BellRing,
-  Link2, IndianRupee, CheckCircle2, Sparkles, Wallet, BadgeCheck, Clock,
+  Plus, IndianRupee, CheckCircle2, MoreHorizontal, X, Sparkles,
 } from 'lucide-react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { GlobalSheets } from '@/components/sheets';
-import { cn, formatCurrency } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { AuthGate, useSession } from '@/components/auth-gate';
 import { useKyc } from '@/components/business-kyc';
 import { logout } from '@/lib/auth';
-import { BrandMark } from '@/components/brand';
+import { BrandIcon, BrandMark } from '@/components/brand';
 
 const EXTRA_NAV = [
-  { label: 'Follow-ups', href: '/dashboard/overdue', icon: BellRing, hasBadge: true },
-  { label: 'Customers', href: '/dashboard/customers', icon: Users },
-  { label: 'Account & Settings', href: '/dashboard/settings', icon: Settings },
+  { label: 'Reports', href: '/dashboard/reports', icon: BarChart3 },
+  { label: 'Settings', href: '/dashboard/settings', icon: Settings },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -75,9 +74,9 @@ function VerificationBanner() {
 function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { openSheet, toast, showToast, settings, openDues, statusOf, alerts, walletBalance } = useStore();
+  const { openSheet, toast, showToast, cfg, settings, openDues, statusOf, alerts } = useStore();
   const { user, demo } = useSession();
-  const { kyc } = useKyc(!demo);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [seenAt, setSeenAt] = useState('');
 
@@ -93,14 +92,16 @@ function Shell({ children }: { children: React.ReactNode }) {
   };
 
   const followUps = openDues().filter((d) => statusOf(d) === 'OVERDUE' || statusOf(d) === 'BOUNCED').length;
-  const PRIMARY_NAV = [
+  const MAIN_NAV = [
     { label: 'Home', href: '/dashboard', icon: Home },
-    { label: 'Collections', href: '/dashboard/payments', icon: Receipt },
-    { label: 'Mandates', href: '/dashboard/plans', icon: CalendarClock },
-    { label: 'Reports', href: '/dashboard/reports', icon: BarChart3 },
+    { label: 'Follow-ups', href: '/dashboard/overdue', icon: BellRing, badge: followUps },
+    { label: cfg.customers, href: '/dashboard/customers', icon: Users },
+    { label: 'Plans', href: '/dashboard/plans', icon: CalendarClock },
+    { label: 'Payments', href: '/dashboard/payments', icon: Receipt },
   ];
 
   useEffect(() => {
+    setMoreOpen(false);
     setBellOpen(false);
   }, [pathname]);
 
@@ -111,89 +112,66 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   const isActive = (href: string) => (href === '/dashboard' ? pathname === href : pathname.startsWith(href));
   const businessName = (!demo && user?.business?.name) || settings.businessName || 'My Business';
-  const displayName = demo ? 'Demo Owner' : user?.name || 'Owner';
-  const kycApproved = demo ? true : kyc?.status === 'APPROVED';
-  const initials = displayName.split(' ').map((p: string) => p[0]).slice(0, 2).join('').toUpperCase() || 'CF';
+  const displayName = demo ? 'Demo user' : user?.name || 'Owner';
+
 
   return (
     <div className="min-h-screen app-bg flex">
       {/* ─── Desktop sidebar ─── */}
-      <aside className="hidden lg:flex lg:flex-col w-64 bg-white border-r border-slate-200/80 text-slate-700 sticky top-0 h-screen print:!hidden">
-        <div className="h-16 flex items-center px-5 gap-3 border-b border-slate-100">
-          <BrandMark className="w-9 h-9 flex-shrink-0" />
+      <aside className="hidden lg:flex lg:flex-col w-64 bg-gradient-to-b from-[#0f1e3d] via-[#10223f] to-[#0c1931] text-slate-300 sticky top-0 h-screen print:!hidden">
+        <div className="h-20 flex items-center px-5 gap-3">
+          <BrandMark className="w-10 h-10 flex-shrink-0" />
           <div className="min-w-0">
-            <div className="text-base font-extrabold leading-tight tracking-tight whitespace-nowrap text-slate-900">
-              Collect<span className="text-[#6C3CE9]">Flow</span>
+            <div className="text-base font-extrabold leading-tight tracking-tight whitespace-nowrap">
+              <span className="text-white">Collect</span>
+              <span className="bg-gradient-to-r from-[#0E9FB5] to-[#19C9B0] bg-clip-text text-transparent">Flow</span>
             </div>
-            <div className="flex items-center gap-1 text-xs text-slate-500 truncate">
-              <span className="truncate">{businessName}</span>
-              {kycApproved && <BadgeCheck className="w-3.5 h-3.5 text-[#0F9D58] flex-shrink-0" />}
-            </div>
+            <div className="text-xs text-slate-400 truncate">{businessName}</div>
           </div>
         </div>
 
-        <div className="p-4 space-y-2">
-          <button
-            onClick={() => openSheet({ type: 'mandate' })}
-            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-[#6C3CE9] hover:bg-[#5b21b6] text-white text-sm font-bold shadow-md shadow-brand-600/20 transition-colors"
-          >
-            <Link2 className="w-4 h-4" /> Create mandate
-          </button>
+        <div className="px-4 pb-5">
           <button
             onClick={() => openSheet({ type: 'collect' })}
-            className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white text-sm font-bold shadow-lg shadow-brand-900/40 transition-colors"
           >
-            <IndianRupee className="w-3.5 h-3.5" /> Record payment
+            <IndianRupee className="w-4 h-4" /> Record payment
           </button>
         </div>
 
         <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
-          <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Main</div>
-          {PRIMARY_NAV.map(({ label, href, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                'relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors',
-                isActive(href) ? 'bg-brand-50 text-[#6C3CE9]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
-              )}
-            >
-              {isActive(href) && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#6C3CE9]" />}
-              <Icon className={cn('w-5 h-5 flex-shrink-0', isActive(href) ? 'text-[#6C3CE9]' : 'text-slate-400')} />
-              {label}
-            </Link>
-          ))}
-
-          <div className="px-3 pt-4 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Operations</div>
-          {EXTRA_NAV.map(({ label, href, icon: Icon, hasBadge }) => (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                'relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors',
-                isActive(href) ? 'bg-brand-50 text-[#6C3CE9]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
-              )}
-            >
-              {isActive(href) && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#6C3CE9]" />}
-              <Icon className={cn('w-5 h-5 flex-shrink-0', isActive(href) ? 'text-[#6C3CE9]' : 'text-slate-400')} />
-              {label}
-              {hasBadge && followUps > 0 && (
-                <span className="ml-auto text-[11px] font-bold text-[#DC2626] bg-[#FEE2E2] rounded-full px-2 py-0.5 tabular-nums">{followUps}</span>
-              )}
-            </Link>
+          <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Collect</div>
+          {[...MAIN_NAV, ...EXTRA_NAV].map(({ label, href, icon: Icon, ...rest }, i) => (
+            <React.Fragment key={href}>
+              {i === MAIN_NAV.length && <div className="px-3 pt-5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Manage</div>}
+              <Link
+                href={href}
+                className={cn(
+                  'relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors',
+                  isActive(href) ? 'bg-white/10 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white',
+                )}
+              >
+                {isActive(href) && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-brand-400" />}
+                <Icon className={cn('w-5 h-5 flex-shrink-0', isActive(href) && 'text-sky-300')} />
+                {label}
+                {'badge' in rest && !!rest.badge && (
+                  <span className="ml-auto text-[11px] font-bold text-white bg-rose-500 rounded-full px-1.5 min-w-[1.25rem] text-center shadow shadow-rose-900/40">{rest.badge as number}</span>
+                )}
+              </Link>
+            </React.Fragment>
           ))}
         </nav>
 
-        <div className="m-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3">
-          <Link href="/dashboard/settings" className="w-9 h-9 rounded-full bg-[#6C3CE9] text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
-            {initials}
-          </Link>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold text-slate-900 truncate">{displayName}</div>
-            <div className="text-xs text-slate-500">{demo ? 'Sample data' : `+91 ${user?.phone ?? ''}`}</div>
+        <div className="m-3 p-3 rounded-2xl bg-white/5 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-amber-300 to-orange-500 text-white text-xs font-bold flex items-center justify-center">
+            {displayName.split(' ').map((p: string) => p[0]).slice(0, 2).join('')}
           </div>
-          <button onClick={signOut} title="Sign out" className="p-2 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600">
-            <LogOut className="w-4 h-4" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold text-white truncate">{displayName}</div>
+            <div className="text-xs text-slate-400">{demo ? 'Sample data' : `+91 ${user?.phone ?? ''}`}</div>
+          </div>
+          <button onClick={signOut} title="Sign out" className="p-2 rounded-lg text-slate-400 hover:bg-white/10 hover:text-rose-300">
+            <LogOut className="w-5 h-5" />
           </button>
         </div>
       </aside>
@@ -202,63 +180,31 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="flex-1 flex flex-col min-w-0">
         {demo && <SampleDataBanner demo={demo} />}
         {!demo && user?.role === 'BUSINESS_OWNER' && <VerificationBanner />}
-        {/* PRD Top Header: Left Profile Avatar, Center-Left Business Name + KYC badge, Right Wallet Pill + Notifications Bell */}
-        <header className="h-14 lg:h-16 bg-white/95 backdrop-blur-xl border-b border-slate-200/80 px-3.5 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-30 print:hidden">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link
-              href="/dashboard/settings"
-              aria-label="Account & Settings"
-              className="w-9 h-9 rounded-full bg-[#6C3CE9] text-white text-xs font-bold flex items-center justify-center flex-shrink-0 shadow-sm ring-2 ring-brand-100 hover:opacity-90"
-            >
-              {initials}
-            </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm sm:text-base font-bold text-slate-900 truncate max-w-[44vw] sm:max-w-xs">{businessName}</span>
-                {kycApproved ? (
-                  <span title="KYC Approved" className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#E6F9F0] text-[#0F9D58] text-[10px] font-bold flex-shrink-0">
-                    <BadgeCheck className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">KYC Verified</span>
-                  </span>
-                ) : (
-                  <Link href="/dashboard/settings" className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] text-[10px] font-bold flex-shrink-0">
-                    <Clock className="w-3 h-3" />
-                    <span className="hidden sm:inline">KYC Pending</span>
-                  </Link>
-                )}
-              </div>
-              <p className="hidden sm:block text-[11px] text-slate-400">
-                {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}
-              </p>
-            </div>
+        <header className="h-14 lg:h-16 bg-white/70 backdrop-blur-xl border-b border-slate-200/70 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
+          <div className="flex items-center gap-2 lg:hidden">
+            <BrandIcon className="w-8 h-8" />
+            <span className="text-sm font-bold text-slate-900 truncate max-w-[50vw]">{businessName}</span>
+          </div>
+          <div className="hidden lg:block text-sm text-slate-500">
+            {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
           </div>
 
-          <div className="relative flex items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => openSheet({ type: 'wallet' })}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-50 hover:bg-brand-100 border border-brand-200 text-[#6C3CE9] text-xs sm:text-sm font-bold tabular-nums transition-colors"
-              title="Open Wallet"
-            >
-              <Wallet className="w-4 h-4" />
-              <span>{formatCurrency(walletBalance ?? 0)}</span>
-            </button>
-
-            <button onClick={openBell} aria-label="Notifications" className="relative p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700">
+          <div className="relative flex items-center gap-2">
+            <button onClick={openBell} aria-label="Alerts" className="relative p-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
               <Bell className="w-5 h-5" />
               {unread > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 text-[10px] font-bold text-white bg-[#DC2626] rounded-full px-1.5 min-w-[1.1rem] text-center">{unread}</span>
+                <span className="absolute -top-1.5 -right-1.5 text-[10px] font-bold text-white bg-rose-500 rounded-full px-1.5 min-w-[1.1rem] text-center">{unread}</span>
               )}
             </button>
             {bellOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setBellOpen(false)} />
                 <div className="absolute right-0 top-full mt-2 w-[min(22rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-2 z-50">
-                  <div className="px-3 py-2 text-sm font-bold text-slate-900">Notifications (last 3 days)</div>
-                  {alerts.length === 0 && <p className="px-3 pb-3 text-sm text-slate-500">No notifications.</p>}
+                  <div className="px-3 py-2 text-sm font-bold text-slate-900">Alerts (last 3 days)</div>
+                  {alerts.length === 0 && <p className="px-3 pb-3 text-sm text-slate-500">No alerts.</p>}
                   {alerts.slice(0, 25).map((a) => (
                     <Link key={a.id} href={`/dashboard/customers/${a.customerId}`} className="flex gap-2.5 p-3 rounded-xl hover:bg-slate-50">
-                      <span className={cn('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', { rose: 'bg-[#DC2626]', amber: 'bg-[#D97706]', emerald: 'bg-[#0F9D58]', slate: 'bg-slate-400' }[a.tone])} />
+                      <span className={cn('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', { rose: 'bg-rose-500', amber: 'bg-amber-500', emerald: 'bg-emerald-500', slate: 'bg-slate-400' }[a.tone])} />
                       <span className="min-w-0">
                         <span className="block text-sm font-semibold text-slate-900">{a.title}</span>
                         <span className="block text-xs text-slate-500">{a.text}</span>
@@ -271,30 +217,69 @@ function Shell({ children }: { children: React.ReactNode }) {
                 </div>
               </>
             )}
+            <button
+              onClick={() => openSheet({ type: 'mandate' })}
+              className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold shadow-sm"
+            >
+              <Plus className="w-4 h-4" /> New mandate
+            </button>
           </div>
         </header>
 
-        <main key={pathname} className="fade-up flex-1 p-4 sm:p-6 lg:p-8 pb-28 lg:pb-8 max-w-5xl mx-auto w-full">{children}</main>
+        <main key={pathname} className="fade-up flex-1 p-4 sm:p-8 pb-28 lg:pb-8 max-w-6xl mx-auto w-full">{children}</main>
       </div>
 
-      {/* ─── Mobile 5-Slot Bottom Navigation Bar (PRD 3.2) ─── */}
+      {/* ─── Mobile bottom tab bar ─── */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden">
         <div className="grid grid-cols-5 items-end h-16">
-          <TabLink {...PRIMARY_NAV[0]} active={isActive(PRIMARY_NAV[0].href)} />
-          <TabLink {...PRIMARY_NAV[1]} active={isActive(PRIMARY_NAV[1].href)} />
+          {[MAIN_NAV[0], MAIN_NAV[2]].map((item) => (
+            <TabLink key={item.href} {...item} active={isActive(item.href)} />
+          ))}
           <div className="flex justify-center">
             <button
               onClick={() => openSheet({ type: 'mandate' })}
-              aria-label="Create Mandate Link"
-              className="-mt-6 w-14 h-14 rounded-full bg-[#6C3CE9] hover:bg-[#5b21b6] text-white shadow-lg shadow-brand-600/40 flex items-center justify-center ring-4 ring-white transition-transform active:scale-95"
+              aria-label="New mandate"
+              className="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lg shadow-brand-600/40 flex items-center justify-center ring-4 ring-white"
             >
-              <Link2 className="w-6 h-6" />
+              <Plus className="w-7 h-7" />
             </button>
           </div>
-          <TabLink {...PRIMARY_NAV[2]} active={isActive(PRIMARY_NAV[2].href)} />
-          <TabLink {...PRIMARY_NAV[3]} active={isActive(PRIMARY_NAV[3].href)} />
+          <TabLink {...MAIN_NAV[1]} label="Follow-ups" active={isActive(MAIN_NAV[1].href)} />
+
+          <button onClick={() => setMoreOpen(true)} className={cn('flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', moreOpen ? 'text-brand-700' : 'text-slate-500')}>
+            <MoreHorizontal className="w-6 h-6" /> More
+          </button>
         </div>
       </nav>
+
+      {/* Mobile "More" drawer */}
+      {moreOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-slate-900/40" onClick={() => setMoreOpen(false)}>
+          <div className="absolute bottom-0 inset-x-0 bg-white rounded-t-3xl p-4 pb-8 space-y-1" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-2 pb-2">
+              <span className="text-base font-bold text-slate-900">More</span>
+              <button onClick={() => setMoreOpen(false)} className="p-2 text-slate-400"><X className="w-5 h-5" /></button>
+            </div>
+            <button
+              onClick={() => {
+                setMoreOpen(false);
+                openSheet({ type: 'collect' });
+              }}
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <IndianRupee className="w-5 h-5 text-slate-500" /> Record a payment
+            </button>
+            {[MAIN_NAV[3], MAIN_NAV[4], ...EXTRA_NAV].map(({ label, href, icon: Icon }) => (
+              <Link key={href} href={href} className="flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-slate-700 hover:bg-slate-50">
+                <Icon className="w-5 h-5 text-slate-500" /> {label}
+              </Link>
+            ))}
+            <button onClick={signOut} className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-rose-600 hover:bg-rose-50">
+              <LogOut className="w-5 h-5" /> Sign out
+            </button>
+          </div>
+        </div>
+      )}
 
       <GlobalSheets />
 
@@ -316,10 +301,10 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 function TabLink({ label, href, icon: Icon, active, badge }: { label: string; href: string; icon: any; active: boolean; badge?: number }) {
   return (
-    <Link href={href} className={cn('relative flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', active ? 'text-[#6C3CE9]' : 'text-slate-500')}>
-      {!!badge && <span className="absolute top-1.5 left-1/2 ml-2 text-[10px] font-bold text-white bg-[#DC2626] rounded-full px-1.5">{badge}</span>}
-      <Icon className="w-5 h-5" />
-      <span>{label}</span>
+    <Link href={href} className={cn('relative flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', active ? 'text-brand-700' : 'text-slate-500')}>
+      {!!badge && <span className="absolute top-1.5 left-1/2 ml-2 text-[10px] font-bold text-white bg-rose-500 rounded-full px-1.5">{badge}</span>}
+      <Icon className="w-6 h-6" />
+      {label}
     </Link>
   );
 }
