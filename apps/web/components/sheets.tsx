@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { CheckCircle2, ChevronDown, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, ChevronDown, Copy, Lock, MessageCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   useStore, Frequency, PayMode, FREQ_LABEL, FREQ_UNIT, addPeriods, toISODate, dueLabel, shortDate,
 } from '@/lib/store';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { validatePanFormat, verifyPan } from '@/lib/pan-verification';
 import { Sheet, Field, Pills, PrimaryButton, inputCls, DueBadge } from './ui';
+import { useKyc } from './business-kyc';
 
 export function GlobalSheets() {
   const { sheet } = useStore();
@@ -15,7 +16,175 @@ export function GlobalSheets() {
   if (sheet.type === 'customer') return <CustomerSheet />;
   if (sheet.type === 'plan') return <PlanSheet key={sheet.customerId ?? 'new'} customerId={sheet.customerId} />;
   if (sheet.type === 'promise') return <PromiseSheet key={sheet.dueId} dueId={sheet.dueId} />;
+  if (sheet.type === 'mandate') return <MandateSheet />;
+  if (sheet.type === 'link') return <LinkSheet key={sheet.url} url={sheet.url} who={sheet.who} phone={sheet.phone} />;
   return <CollectSheet key={`${sheet.customerId}-${sheet.dueId}`} customerId={sheet.customerId} dueId={sheet.dueId} />;
+}
+
+// ─── New mandate: one form, then the AutoPay link ───────────────────────
+function MandateSheet() {
+  const { customers, addCustomer, addPlan, closeSheet, cfg, live } = useStore();
+  const { kyc } = useKyc(live);
+  const [cname, setCname] = useState('');
+  const [phone, setPhone] = useState('');
+  const [what, setWhat] = useState(cfg.presets[0]);
+  const [amount, setAmount] = useState('');
+  const [freq, setFreq] = useState<Frequency>(cfg.defaultFrequency);
+  const [openEnded, setOpenEnded] = useState(cfg.defaultOpenEnded);
+  const [count, setCount] = useState(12);
+  const [start, setStart] = useState(() => toISODate(new Date()));
+  const [busy, setBusy] = useState(false);
+
+  const existing = phone.length === 10 ? customers.find((c) => c.phone.replace(/\D/g, '').slice(-10) === phone) : undefined;
+  const amt = Number(amount) || 0;
+  const cap = kyc?.limits?.perMandate;
+  const valid = (existing || cname.trim().length > 1) && phone.length === 10 && amt > 0 && what.trim().length > 0 && (openEnded || count > 0);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    try {
+      const c = existing ?? (await addCustomer({ name: cname.trim(), phone }));
+      if (!c) return;
+      const r = await addPlan({
+        customerId: c.id, name: what.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay: true,
+        contact: { name: c.name, phone: c.phone },
+      });
+      if (r === 'done') closeSheet();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet title="New AutoPay mandate" subtitle="Who pays, how much and how often. You get a link and QR to send them." onClose={closeSheet}>
+      <form onSubmit={save} className="space-y-5">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label="Mobile number">
+            <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
+              <span className="px-3 flex items-center bg-slate-50 text-slate-600 text-sm font-semibold border-r border-slate-200">+91</span>
+              <input type="tel" inputMode="numeric" maxLength={10} autoFocus className="w-full px-3.5 py-3 text-sm focus:outline-none" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="98765 43210" />
+            </div>
+          </Field>
+          <Field label={`${cfg.customer} name`}>
+            <input className={`${inputCls} disabled:bg-slate-50`} value={existing ? existing.name : cname} disabled={!!existing} onChange={(e) => setCname(e.target.value)} placeholder="e.g. Rahul Sharma" />
+            {existing && <p className="text-[11px] text-emerald-700 mt-1">Already in your list.</p>}
+          </Field>
+        </div>
+
+        <Field label="What is it for?">
+          <input className={inputCls} value={what} onChange={(e) => setWhat(e.target.value)} />
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {cfg.presets.map((p) => (
+              <button type="button" key={p} onClick={() => setWhat(p)} className={`px-3 py-1 rounded-full text-xs font-semibold ${what === p ? 'bg-brand-100 text-brand-800' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                {p}
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        <Field label="Amount each time">
+          <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
+            <span className="px-3.5 flex items-center bg-slate-50 text-slate-600 font-bold border-r border-slate-200">₹</span>
+            <input type="number" inputMode="numeric" min={1} className="w-full px-3.5 py-3 text-lg font-bold focus:outline-none" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={cap ? String(cap) : '2000'} />
+          </div>
+          {cap != null && (
+            <p className={`text-[11px] mt-1 ${amt > cap ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
+              Until your business is approved: up to ₹{cap} per mandate, ₹{kyc?.limits?.total ?? 100} in total.
+            </p>
+          )}
+        </Field>
+
+        <Field label="How often?">
+          <Pills value={freq} onChange={setFreq} options={(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY'] as Frequency[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} />
+        </Field>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="First payment on">
+            <input type="date" className={inputCls} value={start} onChange={(e) => setStart(e.target.value)} />
+          </Field>
+          <Field label="How many times?">
+            <select className={inputCls} value={openEnded ? 'OPEN' : String(count)} onChange={(e) => (e.target.value === 'OPEN' ? setOpenEnded(true) : (setOpenEnded(false), setCount(Number(e.target.value))))}>
+              <option value="OPEN">Until I stop it</option>
+              {[1, 3, 6, 12, 24, 30, 52, 100, 365].map((n) => (
+                <option key={n} value={n}>{n} payment{n > 1 ? 's' : ''}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <PrimaryButton type="submit" disabled={!valid || busy}>
+          {busy ? 'Creating…' : 'Create mandate and get link'}
+        </PrimaryButton>
+      </form>
+    </Sheet>
+  );
+}
+
+// ─── The AutoPay approval link: QR, copy, WhatsApp ──────────────────────
+function LinkSheet({ url, who, phone }: { url: string; who: string; phone?: string }) {
+  const { closeSheet, settings } = useStore();
+  const [qr, setQr] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    import('qrcode')
+      .then((Q) => Q.toDataURL(url, { margin: 1, width: 260, errorCorrectionLevel: 'M' }))
+      .then((d) => alive && setQr(d))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+
+  const business = settings.businessName || 'us';
+  const message = `Hi ${who}, please set up AutoPay for your payments to ${business}. Open this link and approve it once in your UPI app (GPay, PhonePe, Paytm): ${url}`;
+  const digits = (phone ?? '').replace(/\D/g, '').slice(-10);
+  const wa = `https://wa.me/${digits.length === 10 ? `91${digits}` : ''}?text=${encodeURIComponent(message)}`;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* the link is on screen to copy by hand */
+    }
+  };
+
+  return (
+    <Sheet title="AutoPay link ready" subtitle={`Send it to ${who}. They open it, or scan the QR, and approve once in their UPI app.`} onClose={closeSheet}>
+      <div className="space-y-5">
+        <div className="flex justify-center">
+          <div className="p-3 rounded-2xl border border-slate-200 bg-white">
+            {qr ? <img src={qr} alt="AutoPay approval QR code" width={220} height={220} /> : <div className="w-[220px] h-[220px] animate-pulse bg-slate-100 rounded-xl" />}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-xs font-semibold text-slate-600 mb-1">Approval link</div>
+          <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden">
+            <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="w-full px-3 py-2.5 text-xs font-mono text-slate-700 focus:outline-none" />
+            <button type="button" onClick={copy} className="px-3 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 bg-slate-50 border-l border-slate-200 hover:bg-slate-100">
+              <Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        </div>
+
+        <a href={wa} target="_blank" rel="noopener noreferrer" className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-bold">
+          <MessageCircle className="w-4 h-4" /> Send on WhatsApp{digits.length === 10 ? ` to ${who}` : ''}
+        </a>
+
+        <p className="text-xs text-slate-500">
+          The link stays valid until they approve it. You can open it again from the {who === 'your customer' ? 'customer' : `${who}`} page under the plan.
+        </p>
+
+        <button type="button" onClick={closeSheet} className="w-full py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">Done</button>
+      </div>
+    </Sheet>
+  );
 }
 
 // ─── Add customer: name + phone, everything else optional ───────────────
@@ -207,7 +376,8 @@ function PlanSheet({ customerId }: { customerId?: string }) {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    if (await addPlan({ customerId: cust, name: name.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay })) closeSheet();
+    // 'link' means the AutoPay link sheet is now showing: leave it open.
+    if ((await addPlan({ customerId: cust, name: name.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay })) === 'done') closeSheet();
   };
 
   if (customers.length === 0) {

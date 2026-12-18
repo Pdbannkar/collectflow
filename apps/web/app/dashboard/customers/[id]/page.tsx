@@ -292,7 +292,7 @@ function PlanStatement({ plan, dues }: { plan: Plan; dues: Due[] }) {
               <div className="flex flex-wrap gap-2 mt-2 print:hidden">
                 {live ? (
                   <>
-                    {m.status === 'PENDING' && <SmallBtn onClick={() => requestMandate(plan.id)}>Copy approval link</SmallBtn>}
+                    {m.status === 'PENDING' && <SmallBtn onClick={() => requestMandate(plan.id)}>Show AutoPay link</SmallBtn>}
                     {(m.status === 'PAUSED' || m.status === 'REVOKED') && <SmallBtn onClick={() => requestMandate(plan.id)}>New AutoPay link</SmallBtn>}
                     {(m.status === 'ACTIVE' || m.status === 'PENDING') && !m.locked && (
                       <SmallBtn onClick={() => { if (window.confirm('Cancel AutoPay for this plan? You will need to collect future payments manually.')) void cancelMandate(plan.id); }}>Cancel AutoPay</SmallBtn>

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Home, Users, CalendarClock, Receipt, BarChart3, Settings, LogOut, Bell, BellRing,
-  Plus, IndianRupee, UserPlus, CalendarPlus, CheckCircle2, MoreHorizontal, X, Sparkles,
+  Plus, IndianRupee, CheckCircle2, MoreHorizontal, X, Sparkles,
 } from 'lucide-react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { GlobalSheets } from '@/components/sheets';
@@ -77,7 +77,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { openSheet, toast, showToast, cfg, settings, openDues, statusOf, alerts } = useStore();
   const { user, demo } = useSession();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [seenAt, setSeenAt] = useState('');
 
@@ -103,7 +102,6 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setMoreOpen(false);
-    setNewMenuOpen(false);
     setBellOpen(false);
   }, [pathname]);
 
@@ -116,11 +114,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const businessName = (!demo && user?.business?.name) || settings.businessName || 'My Business';
   const displayName = demo ? 'Demo user' : user?.name || 'Owner';
 
-  const quickActions = [
-    { label: 'Record payment', desc: 'Cash, UPI, bank transfer or cheque', icon: IndianRupee, onClick: () => openSheet({ type: 'collect' }) },
-    { label: `Add ${cfg.customer.toLowerCase()}`, desc: 'Just a name and mobile number', icon: UserPlus, onClick: () => openSheet({ type: 'customer' }) },
-    { label: 'New payment plan', desc: `${cfg.presets.slice(0, 3).join(', ')}…`, icon: CalendarPlus, onClick: () => openSheet({ type: 'plan' }) },
-  ];
 
   return (
     <div className="min-h-screen app-bg flex">
@@ -225,36 +218,11 @@ function Shell({ children }: { children: React.ReactNode }) {
               </>
             )}
             <button
-              onClick={() => setNewMenuOpen(!newMenuOpen)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-800"
+              onClick={() => openSheet({ type: 'mandate' })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold shadow-sm"
             >
-              <Plus className="w-4 h-4" /> New
+              <Plus className="w-4 h-4" /> New mandate
             </button>
-            {newMenuOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setNewMenuOpen(false)} />
-                <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl border border-slate-200 shadow-xl p-2 z-50">
-                  {quickActions.map(({ label, desc, icon: Icon, onClick }) => (
-                    <button
-                      key={label}
-                      onClick={() => {
-                        setNewMenuOpen(false);
-                        onClick();
-                      }}
-                      className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 text-left"
-                    >
-                      <span className="w-9 h-9 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center">
-                        <Icon className="w-5 h-5" />
-                      </span>
-                      <span>
-                        <span className="block text-sm font-semibold text-slate-900">{label}</span>
-                        <span className="block text-xs text-slate-500">{desc}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
           </div>
         </header>
 

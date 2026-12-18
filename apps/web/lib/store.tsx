@@ -39,6 +39,10 @@ export type Sheet =
   | { type: 'plan'; customerId?: string }
   | { type: 'collect'; customerId?: string; dueId?: string }
   | { type: 'promise'; dueId: string }
+  /** One form: customer + amount + how often → AutoPay link */
+  | { type: 'mandate' }
+  /** The AutoPay approval link, with a QR code and a WhatsApp button */
+  | { type: 'link'; url: string; who: string; phone?: string }
   | null;
 
 const uid = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -195,7 +199,12 @@ interface StoreValue extends Data {
   /** true until the first server load finishes (live only) */
   loading: boolean;
   addCustomer: (c: Omit<Customer, 'id'> & { panProof?: string }) => Promise<Customer | null>;
-  addPlan: (p: { customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean }) => Promise<boolean>;
+  /** 'link' when the AutoPay link sheet was opened (keep it on screen), 'done' when finished, false on error. */
+  addPlan: (p: {
+    customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean;
+    /** Name and mobile for the link sheet, when the customer was only just added (the list may not have it yet). */
+    contact?: { name: string; phone: string };
+  }) => Promise<'done' | 'link' | false>;
   /** Live: a fresh (or the pending) PayU AutoPay approval link for the plan */
   requestMandate: (planId: string) => Promise<string | null>;
   /** Live: business cancels AutoPay at PayU */
@@ -356,13 +365,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    const copyLink = async (url: string, who: string) => {
-      try {
-        await navigator.clipboard.writeText(url);
-        showToast(`AutoPay link copied. Send it to ${who} on WhatsApp.`);
-      } catch {
-        showToast(`AutoPay link: ${url}`);
-      }
+    // Show the approval link with a QR code and a WhatsApp button (it used to be copied silently).
+    const showLink = (url: string, customerId: string, contact?: { name: string; phone: string }) => {
+      const c = contact ?? data.customers.find((x) => x.id === customerId);
+      setSheet({ type: 'link', url, who: c?.name ?? 'your customer', phone: c?.phone });
     };
 
     return {
@@ -388,7 +394,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!live) return null;
         const plan = planById(planId);
         const r = await call(() => api<{ url: string }>(`/workspace/plans/${planId}/mandate`, { method: 'POST', json: { locked: cfg.lockedMandate } }));
-        if (r?.url) await copyLink(r.url, name(plan?.customerId ?? ''));
+        if (r?.url) showLink(r.url, plan?.customerId ?? '');
         return r?.url ?? null;
       },
 
@@ -397,14 +403,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await call(() => api(`/workspace/plans/${planId}/mandate`, { method: 'DELETE' }), 'AutoPay cancelled. Collect future payments manually.');
       },
 
-      addPlan: async ({ autopay, ...p }) => {
+      addPlan: async ({ autopay, contact, ...p }) => {
         if (live) {
           const r = await call(
             () => api<{ id: string; approvalUrl?: string }>('/workspace/plans', { method: 'POST', json: { ...p, autopay, locked: cfg.lockedMandate } }),
             autopay ? undefined : `Plan created for ${name(p.customerId)}.`,
           );
-          if (r?.approvalUrl) await copyLink(r.approvalUrl, name(p.customerId));
-          return !!r;
+          if (!r) return false;
+          if (r.approvalUrl) {
+            showLink(r.approvalUrl, p.customerId, contact);
+            return 'link';
+          }
+          return 'done';
         }
         const created: Plan = {
           ...p,
@@ -417,7 +427,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
         setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...buildDues(created, [], new Date())] }));
         showToast(autopay ? `Plan created. AutoPay approval link sent to ${name(p.customerId)} on WhatsApp.` : `Plan created for ${name(p.customerId)}.`);
-        return true;
+        return 'done';
       },
 
       togglePlan: (id) => {
