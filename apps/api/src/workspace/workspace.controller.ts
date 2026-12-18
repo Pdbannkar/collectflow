@@ -80,4 +80,39 @@ export class WorkspaceController {
   message(@BusinessId() biz: string, @Body() b: any) {
     return this.svc.logMessage(biz, b);
   }
+
+  @Post('wallet/topup')
+  topupWallet(@BusinessId() biz: string, @Body() b: any) {
+    return this.svc.topupWallet(biz, b);
+  }
+
+  @Post('credit-reports')
+  requestCreditReport(@BusinessId() biz: string, @Body() b: any) {
+    return this.svc.requestCreditReport(biz, b);
+  }
+
+  @Post('credit-reports/:id/complete')
+  completeCreditReport(@BusinessId() biz: string, @Param('id') id: string) {
+    return this.svc.completeCreditReport(biz, id);
+  }
+
+  @Post('staff')
+  addStaffMember(@BusinessId() biz: string, @Body() b: any) {
+    return this.svc.addStaffMember(biz, b);
+  }
+
+  @Delete('staff/:id')
+  removeStaffMember(@BusinessId() biz: string, @Param('id') id: string) {
+    return this.svc.removeStaffMember(biz, id);
+  }
+
+  @Post('documents')
+  uploadDocument(@BusinessId() biz: string, @Body() b: any) {
+    return this.svc.uploadDocument(biz, b);
+  }
+
+  @Post('bank-change-request')
+  requestBankChange(@BusinessId() biz: string, @Body() b: any) {
+    return this.svc.requestBankChange(biz, b);
+  }
 }

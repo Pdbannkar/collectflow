@@ -22,17 +22,46 @@ export default function TermsPage() {
 
       <h2>Fees</h2>
       <p>
-        CollectFlow charges 1% of each successful debit, which includes the payment gateway fee, plus 18% GST. The fee is
-        shown before you start and may change with 30 days&apos; notice.
+        CollectFlow charges 1% of each successful debit, which includes the payment gateway fee, plus 18% GST on the fee
+        (effective rate 1.18%). Optional credit bureau checks via WhatsApp consent are billed at ₹49 per completed report
+        from the merchant&apos;s wallet balance.
       </p>
 
-      <h2>Merchant responsibilities</h2>
+      <h2>Cancellable vs. Non-Cancellable Mandate Rules</h2>
+      <ul>
+        <li>
+          <strong>Cancellable Mandates (Standard UPI AutoPay &amp; eNACH):</strong> Used for rent, coaching, mess, gym, and
+          subscription collections. Customers retain the right under NPCI rules to pause or revoke their mandate directly from
+          their UPI app or net-banking portal.
+        </li>
+        <li>
+          <strong>Non-Cancellable / Irrevocable Mandates (Lending &amp; Credit EMI):</strong> Available strictly to licensed lending
+          entities or approved credit merchants in accordance with RBI/NPCI guidelines. Customers cannot unilaterally revoke an
+          irrevocable mandate while principal/instalment dues remain active without lender settlement confirmation.
+        </li>
+      </ul>
+
+      <h2>Governing Statutes: Indian Contract Act, 1872 &amp; IT Act, 2000</h2>
+      <p>
+        Digital mandate authorisations, payment links, WhatsApp consent logs, and electronic records executed on CollectFlow
+        constitute valid electronic contracts under the <strong>Indian Contract Act, 1872</strong> and are legally admissible
+        under Sections 4, 5, and 10A of the <strong>Information Technology Act, 2000</strong>.
+      </p>
+
+      <h2>Merchant Responsibilities</h2>
       <ul>
         <li>Give true business details and keep your login secure.</li>
         <li>Collect only amounts your customers have agreed to, and get their consent before adding them and messaging them.</li>
         <li>Handle refunds and disputes with your customers, and follow the rules of NPCI, RBI and the payment gateway.</li>
         <li>Do not use the service for anything illegal, for gambling, or to send spam.</li>
       </ul>
+
+      <h2>Risk, KYC &amp; Suspension Policies</h2>
+      <p>
+        Accounts remain subject to pre-approval mandate caps until full business KYC (PAN, business proof, and bank account
+        verification) is approved. CollectFlow reserves the right to place holds on settlements, cap transaction limits, or
+        suspend accounts showing elevated bounce rates, customer complaints, chargebacks, or prohibited category activity.
+      </p>
 
       <h2>Messages</h2>
       <p>

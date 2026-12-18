@@ -9,14 +9,20 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { validatePanFormat, verifyPan } from '@/lib/pan-verification';
 import { Sheet, Field, Pills, PrimaryButton, inputCls, DueBadge } from './ui';
 import { useKyc } from './business-kyc';
+import { CreateMandateWizard, CreditCheckModal } from './mandate-wizard';
+import { WalletSheet, SettlementCalendarSheet, HelpSheet } from './prd-sheets';
 
 export function GlobalSheets() {
-  const { sheet } = useStore();
+  const { sheet, closeSheet } = useStore();
   if (!sheet) return null;
   if (sheet.type === 'customer') return <CustomerSheet />;
   if (sheet.type === 'plan') return <PlanSheet key={sheet.customerId ?? 'new'} customerId={sheet.customerId} />;
   if (sheet.type === 'promise') return <PromiseSheet key={sheet.dueId} dueId={sheet.dueId} />;
-  if (sheet.type === 'mandate') return <MandateSheet />;
+  if (sheet.type === 'mandate') return <CreateMandateWizard initialPhone={sheet.phone ?? ''} initialName={sheet.name ?? ''} onClose={closeSheet} />;
+  if (sheet.type === 'wallet') return <WalletSheet />;
+  if (sheet.type === 'calendar') return <SettlementCalendarSheet />;
+  if (sheet.type === 'help') return <HelpSheet />;
+  if (sheet.type === 'credit-report') return <CreditCheckModal phone={sheet.phone ?? ''} name={sheet.name} onClose={closeSheet} />;
   if (sheet.type === 'link') return <LinkSheet key={sheet.url} url={sheet.url} who={sheet.who} phone={sheet.phone} />;
   return <CollectSheet key={`${sheet.customerId}-${sheet.dueId}`} customerId={sheet.customerId} dueId={sheet.dueId} />;
 }

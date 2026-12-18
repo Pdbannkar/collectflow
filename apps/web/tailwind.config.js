@@ -9,18 +9,18 @@ module.exports = {
     extend: {
       colors: {
         brand: {
-          // CollectFlow teal (see components/brand.tsx). 600+ keep white text readable (WCAG AA).
-          50: '#ecfdfb',
-          100: '#cff7f2',
-          200: '#a2ede5',
-          300: '#67dccf',
-          400: '#2cc6b8',
-          500: '#0ea5b0',
-          600: '#0b7f8f',
-          700: '#0a6876',
-          800: '#0c5260',
-          900: '#0f2a45',
-          950: '#0f1e3d',
+          // Royal Purple CollectFlow design tokens
+          50: '#f5f3ff',
+          100: '#ede9fe',
+          200: '#ddd6fe',
+          300: '#c4b5fd',
+          400: '#a78bfa',
+          500: '#8b5cf6',
+          600: '#6c3ce9',
+          700: '#5b21b6',
+          800: '#4c1d95',
+          900: '#2e1065',
+          950: '#1e1b4b',
         },
       },
     },

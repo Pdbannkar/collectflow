@@ -10,11 +10,90 @@
 import type { Industry } from './industry';
 
 // ─── Types ──────────────────────────────────────────────────────────────
-export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY';
+export type Frequency = 'DAILY' | 'WEEKLY' | 'FORTNIGHTLY' | 'MONTHLY' | 'QUARTERLY';
+export type PaymentRail = 'UPI_AUTOPAY' | 'ENACH';
 export type PayMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Payment Link';
 export type MandateStatus = 'PENDING' | 'ACTIVE' | 'PAUSED' | 'REVOKED';
 /** Demo-only: how this customer's bank account behaves when AutoPay hits it. */
 export type Behaviour = 'GOOD' | 'SALARY' | 'RISKY';
+
+export const CREDIT_REPORT_COST = 49;
+
+/** PRD Section 5: 1% base fee + 18% GST on fee (effective 1.18%). */
+export function calcFeeBreakdown(instalmentAmount: number, count: number) {
+  const grossTotal = Math.round(instalmentAmount * count * 100) / 100;
+  const baseFee = Math.round(grossTotal * 0.01 * 100) / 100;
+  const gst = Math.round(baseFee * 0.18 * 100) / 100;
+  const totalFeeIncGst = Math.round((baseFee + gst) * 100) / 100;
+  const netSettlement = Math.round((grossTotal - totalFeeIncGst) * 100) / 100;
+  return { grossTotal, baseFee, gst, totalFeeIncGst, netSettlement };
+}
+
+/** eNACH is ONLY available for Monthly and Quarterly frequencies. */
+export function isEnachAllowed(freq: Frequency) {
+  return freq === 'MONTHLY' || freq === 'QUARTERLY';
+}
+
+export interface WalletTransaction {
+  id: string;
+  type: 'CREDIT' | 'DEBIT';
+  amount: number;
+  reason: string;
+  referenceId?: string;
+  createdAt: string;
+}
+
+export interface CreditReport {
+  id: string;
+  customerName?: string;
+  customerPhone: string;
+  consentStatus: 'PENDING_CONSENT' | 'COMPLETED' | 'EXPIRED';
+  score?: number | null;
+  reportSummary?: {
+    activeLoans?: number;
+    overdueAccounts?: number;
+    creditUtilizationPct?: number;
+    bureau?: string;
+    remarks?: string;
+  };
+  feeDeducted: number;
+  createdAt: string;
+}
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  phone: string;
+  role: 'ADMIN' | 'AGENT';
+  isActive: boolean;
+  createdAt?: string;
+}
+
+export interface KycDocItem {
+  id: string;
+  docType: 'PAN' | 'UDYAM' | 'GSTIN' | 'AADHAAR' | 'BANK_STATEMENT' | 'BUSINESS_REGISTRATION' | 'OTHER';
+  fileName: string;
+  fileUrl: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  uploadedAt: string;
+}
+
+export interface SettlementItem {
+  id: string;
+  grossAmount: number;
+  platformFee: number;
+  netAmount: number;
+  utrNumber: string;
+  status: 'SETTLED' | 'PROCESSING';
+  settledAt: string;
+}
+
+export interface BankAccountSummary {
+  holderName: string;
+  maskedAccount: string;
+  ifsc: string;
+  verified: boolean;
+}
 
 export interface Customer {
   id: string;
@@ -31,6 +110,7 @@ export interface Mandate {
   status: MandateStatus;
   /** Irrevocable: the customer cannot pause or cancel it from their UPI app (lending only). */
   locked: boolean;
+  method?: PaymentRail;
   umrn: string;
   createdAt: string; // ISO
   activeSince?: string; // ISO, set when the customer approves
@@ -48,6 +128,10 @@ export interface Plan {
   count: number | null;
   startDate: string; // yyyy-mm-dd
   status: 'ACTIVE' | 'PAUSED';
+  method?: PaymentRail;
+  notes?: string;
+  penalty?: boolean;
+  createdAt?: string;
   mandate: Mandate | null;
   /** Token for the public "Track your autopay" page /s/{token} */
   statusToken?: string;
@@ -61,6 +145,9 @@ export interface Attempt {
   reason?: string;
   /** true when someone pressed "Re-hit mandate" */
   manual?: boolean;
+  ref?: string;
+  fee?: number;
+  split?: string;
 }
 
 export interface Collection {
@@ -143,6 +230,13 @@ export interface Data {
   dues: Due[];
   oneTimes: OneTime[];
   messages?: SentMessage[];
+  walletBalance?: number;
+  walletTxns?: WalletTransaction[];
+  creditReports?: CreditReport[];
+  staffMembers?: StaffMember[];
+  kycDocuments?: KycDocItem[];
+  settlements?: SettlementItem[];
+  bankAccount?: BankAccountSummary;
 }
 
 // ─── Dates ──────────────────────────────────────────────────────────────
@@ -173,6 +267,7 @@ export function addPeriods(start: string, freq: Frequency, n: number): Date {
   const d = parseDate(start);
   if (freq === 'DAILY') d.setDate(d.getDate() + n);
   if (freq === 'WEEKLY') d.setDate(d.getDate() + 7 * n);
+  if (freq === 'FORTNIGHTLY') d.setDate(d.getDate() + 14 * n);
   if (freq === 'MONTHLY') d.setMonth(d.getMonth() + n);
   if (freq === 'QUARTERLY') d.setMonth(d.getMonth() + 3 * n);
   return d;
@@ -181,13 +276,15 @@ export function addPeriods(start: string, freq: Frequency, n: number): Date {
 export const FREQ_LABEL: Record<Frequency, string> = {
   DAILY: 'Daily',
   WEEKLY: 'Weekly',
+  FORTNIGHTLY: 'Bi-Weekly',
   MONTHLY: 'Monthly',
-  QUARTERLY: 'Every 3 months',
+  QUARTERLY: 'Quarterly',
 };
 
 export const FREQ_UNIT: Record<Frequency, string> = {
   DAILY: 'day',
   WEEKLY: 'week',
+  FORTNIGHTLY: '2 weeks',
   MONTHLY: 'month',
   QUARTERLY: '3 months',
 };

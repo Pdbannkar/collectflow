@@ -14,6 +14,7 @@ import {
 const BILLING_CYCLE: Partial<Record<PaymentFrequency, { cycle: string; interval: number }>> = {
   DAILY: { cycle: 'DAILY', interval: 1 },
   WEEKLY: { cycle: 'WEEKLY', interval: 1 },
+  FORTNIGHTLY: { cycle: 'WEEKLY', interval: 2 },
   MONTHLY: { cycle: 'MONTHLY', interval: 1 },
   QUARTERLY: { cycle: 'MONTHLY', interval: 3 },
 };
@@ -96,21 +97,22 @@ export class PayuService {
     const plan = await this.prisma.paymentPlan.findFirst({ where: { id: planId, businessId } });
     if (!plan) throw new NotFoundException('Plan not found');
     await this.assertMandateAllowed(businessId, Number(plan.instalmentAmount), planId);
-    if (!BILLING_CYCLE[plan.frequency]) throw new BadRequestException('AutoPay supports daily, weekly, monthly and quarterly plans.');
+    if (!BILLING_CYCLE[plan.frequency]) throw new BadRequestException('AutoPay supports daily, weekly, bi-weekly, monthly and quarterly plans.');
+    const method = plan.paymentMethod === 'ENACH' ? 'ENACH' : 'UPI_AUTOPAY';
     const open = await this.prisma.mandate.findFirst({
       where: { planId, status: { in: ['PENDING', 'AUTHORISATION_REQUESTED', 'ACTIVE'] } },
       orderBy: { createdAt: 'desc' },
     });
-    if (open?.status === 'ACTIVE') throw new BadRequestException('AutoPay is already active for this plan.');
+    if (open?.status === 'ACTIVE') throw new BadRequestException('Mandate is already active for this plan.');
     const mandate =
       open ??
       (await this.prisma.mandate.create({
         data: {
-          businessId, customerId: plan.customerId, planId, method: 'UPI_AUTOPAY', maxAmount: plan.instalmentAmount,
+          businessId, customerId: plan.customerId, planId, method, maxAmount: plan.instalmentAmount,
           irrevocable, status: 'PENDING', authToken: randomBytes(16).toString('base64url'),
         },
       }));
-    await this.prisma.paymentPlan.update({ where: { id: planId }, data: { requiresMandate: true, paymentMethod: 'UPI_AUTOPAY' } });
+    await this.prisma.paymentPlan.update({ where: { id: planId }, data: { requiresMandate: true, paymentMethod: method } });
     return { mandateId: mandate.id, url: this.approvalUrl(mandate.authToken!) };
   }
 
