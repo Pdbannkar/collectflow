@@ -1,11 +1,12 @@
 'use client';
 
 import React from 'react';
-import { Bell, Building2, CreditCard, Lock, RotateCw, Wallet } from 'lucide-react';
+import { BadgeCheck, Bell, Building2, CreditCard, Lock, RotateCw, Wallet } from 'lucide-react';
 import { useStore, INDUSTRIES, Industry, MAX_ATTEMPTS, NotifyEvent } from '@/lib/store';
 import { EVENT_LABEL, EVENT_HELP } from '@/lib/status-view';
 import { Card, Field, inputCls, PageHeader } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { BusinessKyc } from '@/components/business-kyc';
 
 const AUTO_EVENTS: NotifyEvent[] = [
   'PRE_DEBIT_NOTICE', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'RETRY_SCHEDULED', 'PAYMENT_OVERDUE', 'MANDATE_ACTIVE', 'MANDATE_PAUSED', 'MANDATE_CANCELLED',
@@ -64,6 +65,13 @@ export default function SettingsPage() {
           </button>
         </div>
       </Section>
+
+      {/* KYC */}
+      {live && (
+        <Section icon={<BadgeCheck className="w-5 h-5 text-emerald-600" />} title="Business verification" text="Checked instantly with government and bank records. Each check is done once.">
+          <BusinessKyc />
+        </Section>
+      )}
 
       {/* Gateway */}
       <Section icon={<CreditCard className="w-5 h-5 text-brand-600" />} title="Payment gateway" text="All AutoPay mandates, debits and payment links go through PayU.">

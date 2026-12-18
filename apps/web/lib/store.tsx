@@ -194,7 +194,7 @@ interface StoreValue extends Data {
   live: boolean;
   /** true until the first server load finishes (live only) */
   loading: boolean;
-  addCustomer: (c: Omit<Customer, 'id'>) => Promise<Customer | null>;
+  addCustomer: (c: Omit<Customer, 'id'> & { panProof?: string }) => Promise<Customer | null>;
   addPlan: (p: { customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean }) => Promise<boolean>;
   /** Live: a fresh (or the pending) PayU AutoPay approval link for the plan */
   requestMandate: (planId: string) => Promise<string | null>;
@@ -377,7 +377,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       addCustomer: async (c) => {
         if (live) return call(() => api<Customer>('/workspace/customers', { method: 'POST', json: c }));
-        const created = { ...c, id: uid('C') };
+        // Demo data only: no real check ran, so nothing is marked verified.
+        const { panProof: _proof, ...rest } = c;
+        const created = { ...rest, panVerified: false, id: uid('C') };
         setData((d) => ({ ...d, customers: [created, ...d.customers] }));
         return created;
       },

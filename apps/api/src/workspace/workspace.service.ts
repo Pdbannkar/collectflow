@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PayuService } from '../payu/payu.service';
+import { KycService } from '../kyc/kyc.service';
 import { addPeriodsYmd, istDate, istMidnight, Freq } from '../common/ist';
 
 /**
@@ -38,7 +39,7 @@ const mandateStatus = (s: string) => (s === 'ACTIVE' ? 'ACTIVE' : s === 'PAUSED'
 
 @Injectable()
 export class WorkspaceService {
-  constructor(private prisma: PrismaService, private notify: NotificationsService, private payu: PayuService) {}
+  constructor(private prisma: PrismaService, private notify: NotificationsService, private payu: PayuService, private kyc: KycService) {}
 
   private biz(businessId: string | undefined) {
     if (!businessId) throw new BadRequestException('No business selected');
@@ -144,14 +145,16 @@ export class WorkspaceService {
     const phone = String(b?.phone ?? '').replace(/\D/g, '').slice(-10);
     if (!name || phone.length !== 10) throw new BadRequestException('Name and a 10-digit mobile number are required.');
     const pan = str(b?.pan, 10)?.toUpperCase();
+    // "Verified" only with a proof from POST /kyc/pan for this PAN and this business, never on the page's word.
+    const panVerified = !!pan && this.kyc.proofValid(b?.panProof, pan, id);
     try {
       const c = await this.prisma.customer.create({
         data: {
           businessId: id, fullName: name, phone, referenceId: str(b?.refId, 60), email: str(b?.email, 120),
-          customFields: pan ? { pan, panVerified: !!b?.panVerified } : {},
+          customFields: pan ? { pan, panVerified } : {},
         },
       });
-      return { id: c.id, name: c.fullName, phone: c.phone, refId: c.referenceId ?? undefined, email: c.email ?? undefined, pan, panVerified: !!b?.panVerified && !!pan };
+      return { id: c.id, name: c.fullName, phone: c.phone, refId: c.referenceId ?? undefined, email: c.email ?? undefined, pan, panVerified };
     } catch (e: any) {
       if (e?.code === 'P2002') throw new BadRequestException('A customer with this mobile number already exists.');
       throw e;

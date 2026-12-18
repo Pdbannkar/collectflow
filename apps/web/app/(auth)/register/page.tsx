@@ -8,7 +8,7 @@ import {
   CheckCircle2, ArrowRight, ArrowLeft, RefreshCw, ShieldCheck,
   Check, Sparkles, Building2, MapPin, Mail, Phone, User, AlertCircle
 } from 'lucide-react';
-import { verifyPanAutomatically, validatePanFormat, PanVerificationResult } from '@/lib/pan-verification';
+import { verifyPan, validatePanFormat, PanCheck } from '@/lib/pan-verification';
 import { api, publicApi, saveSession, currentUser, homeFor } from '@/lib/auth';
 import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
 import { Logo } from '@/components/brand';
@@ -30,7 +30,9 @@ export default function RegisterPage() {
   // PAN Verification State
   const [panInput, setPanInput] = useState<string>('');
   const [isVerifyingPan, setIsVerifyingPan] = useState<boolean>(false);
-  const [panResult, setPanResult] = useState<PanVerificationResult | null>(null);
+  const [panResult, setPanResult] = useState<PanCheck | null>(null);
+  const [panName, setPanName] = useState<string>('');
+  const [panDob, setPanDob] = useState<string>('');
   const [panError, setPanError] = useState<string>('');
 
   // Form State
@@ -78,15 +80,16 @@ export default function RegisterPage() {
     setIsVerifyingPan(true);
     setPanError('');
     try {
-      const result = await verifyPanAutomatically(panInput, formData.ownerName || formData.businessName);
-      setPanResult(result);
-      if (!result.valid) {
-        setPanError(result.message);
-      } else if (!formData.businessName && result.registeredName) {
-        setFormData((prev) => ({ ...prev, businessName: result.registeredName || prev.businessName }));
+      const name = (panName || formData.ownerName).trim();
+      if (name.length < 2 || !panDob) {
+        setPanError('Enter the name exactly as on the PAN card and the date of birth.');
+        return;
       }
-    } catch {
-      setPanError('PAN verification service timed out. Please try again.');
+      const result = await verifyPan(panInput, name, panDob);
+      setPanResult(result.ok ? result : null);
+      if (!result.ok) setPanError(result.message);
+    } catch (err: any) {
+      setPanError(err?.message || 'PAN verification is not responding. Please try again, or skip it for now.');
     } finally {
       setIsVerifyingPan(false);
     }
@@ -196,7 +199,8 @@ export default function RegisterPage() {
           state: formData.state.trim(),
           pinCode: formData.pinCode.trim(),
           gstin: formData.gstin.trim() || undefined,
-          pan: panResult?.valid ? panInput.trim().toUpperCase() : undefined,
+          pan: panResult?.ok ? panInput.trim().toUpperCase() : undefined,
+          panProof: panResult?.ok ? panResult.proof : undefined,
         },
       });
       saveSession(data);
@@ -501,7 +505,7 @@ export default function RegisterPage() {
                   <div className="flex items-center justify-between">
                     <label className="font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 text-xs">
                       <ShieldCheck className="w-4 h-4 text-brand-600" />
-                      Business / Proprietor PAN (Instant Validation)
+                      Business / Proprietor PAN (optional)
                     </label>
                     <span className="text-[10px] font-semibold text-brand-600 bg-brand-100/60 px-2 py-0.5 rounded">
                       ITD Verification
@@ -525,7 +529,7 @@ export default function RegisterPage() {
                     <button
                       type="button"
                       onClick={handleVerifyPan}
-                      disabled={isVerifyingPan || panInput.trim().length !== 10}
+                      disabled={isVerifyingPan || panInput.trim().length !== 10 || !panDob}
                       className="px-4 py-2.5 rounded-xl font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all inline-flex items-center gap-1.5 text-xs whitespace-nowrap shadow-sm"
                     >
                       {isVerifyingPan ? (
@@ -540,6 +544,33 @@ export default function RegisterPage() {
                     </button>
                   </div>
 
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={panName}
+                      onChange={(e) => {
+                        setPanName(e.target.value);
+                        setPanError('');
+                        if (panResult) setPanResult(null);
+                      }}
+                      placeholder={formData.ownerName || 'Name as on PAN card'}
+                      aria-label="Name as on the PAN card"
+                      className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 focus:border-brand-600 focus:outline-none text-sm"
+                    />
+                    <input
+                      type="date"
+                      value={panDob}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => {
+                        setPanDob(e.target.value);
+                        setPanError('');
+                        if (panResult) setPanResult(null);
+                      }}
+                      aria-label="Date of birth on the PAN card (or date of registration for a firm)"
+                      className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 focus:border-brand-600 focus:outline-none text-sm"
+                    />
+                  </div>
+
                   {panError && (
                     <div className="flex items-center gap-1.5 text-[11px] text-rose-600 font-medium">
                       <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
@@ -547,25 +578,21 @@ export default function RegisterPage() {
                     </div>
                   )}
 
-                  {panResult && panResult.valid && (
+                  {panResult && panResult.ok && (
                     <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1 animate-fade-in">
                       <div className="flex items-center justify-between font-bold text-emerald-800">
                         <span className="flex items-center gap-1">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" /> PAN Verified with ITD
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" /> PAN verified
                         </span>
                         <span className="bg-emerald-200/60 text-emerald-900 px-2 py-0.5 rounded text-[10px] uppercase font-mono">
-                          {panResult.entityType}
+                          {validatePanFormat(panInput).entityType}
                         </span>
                       </div>
-                      {panResult.registeredName && (
-                        <p className="text-[11px] text-emerald-900">
-                          Registered Legal Name: <strong className="font-semibold">{panResult.registeredName}</strong>
-                        </p>
-                      )}
+                      <p className="text-[11px] text-emerald-900">{panResult.message} Name and date of birth match.</p>
                     </div>
                   )}
                   <p className="text-[10px] text-slate-400">
-                    Optional during registration. 4th letter identifies entity structure (P: Individual, C: Company, F: Firm).
+                    Optional. Use the date of birth for a personal PAN, or the date of registration for a firm or company.
                   </p>
                 </div>
 

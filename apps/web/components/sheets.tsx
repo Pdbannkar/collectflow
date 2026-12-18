@@ -6,7 +6,7 @@ import {
   useStore, Frequency, PayMode, FREQ_LABEL, FREQ_UNIT, addPeriods, toISODate, dueLabel, shortDate,
 } from '@/lib/store';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import { validatePanFormat, verifyPanAutomatically } from '@/lib/pan-verification';
+import { validatePanFormat, verifyPan } from '@/lib/pan-verification';
 import { Sheet, Field, Pills, PrimaryButton, inputCls, DueBadge } from './ui';
 
 export function GlobalSheets() {
@@ -20,7 +20,7 @@ export function GlobalSheets() {
 
 // ─── Add customer: name + phone, everything else optional ───────────────
 function CustomerSheet() {
-  const { addCustomer, closeSheet, openSheet, cfg } = useStore();
+  const { addCustomer, closeSheet, openSheet, cfg, live } = useStore();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [showMore, setShowMore] = useState(false);
@@ -29,6 +29,8 @@ function CustomerSheet() {
   const [pan, setPan] = useState('');
   const [panState, setPanState] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle');
   const [panMsg, setPanMsg] = useState('');
+  const [panDob, setPanDob] = useState('');
+  const [panProof, setPanProof] = useState<string | undefined>();
   const [saved, setSaved] = useState<{ id: string; name: string } | null>(null);
 
   const valid = name.trim().length > 1 && phone.length === 10;
@@ -41,21 +43,31 @@ function CustomerSheet() {
       setPanMsg(fmt.error || 'PAN should look like ABCDE1234F');
       return;
     }
+    if (!live) {
+      setPanState('error');
+      setPanMsg('Sign in to your business account to verify PANs. You can save without it.');
+      return;
+    }
+    if (name.trim().length < 2 || !panDob) {
+      setPanState('error');
+      setPanMsg('Enter the name as on the PAN card and the date of birth first.');
+      return;
+    }
     setPanState('checking');
     try {
-      const r = await verifyPanAutomatically(clean, name);
-      if (r.valid) {
-        setPanState('ok');
-        setPanMsg(r.registeredName ? `Verified: ${r.registeredName}` : 'Verified');
-        if (!name && r.registeredName) setName(r.registeredName);
-      } else {
-        setPanState('error');
-        setPanMsg('Could not verify this PAN.');
-      }
-    } catch {
+      const r = await verifyPan(clean, name, panDob);
+      setPanState(r.ok ? 'ok' : 'error');
+      setPanMsg(r.message);
+      setPanProof(r.ok ? r.proof : undefined);
+    } catch (err: any) {
       setPanState('error');
-      setPanMsg('Verification is not responding. You can save without it.');
+      setPanMsg(err?.message || 'Verification is not responding. You can save without it.');
     }
+  };
+
+  const resetPan = () => {
+    setPanState('idle');
+    setPanProof(undefined);
   };
 
   const save = async (e: React.FormEvent) => {
@@ -67,7 +79,9 @@ function CustomerSheet() {
       refId: refId.trim() || undefined,
       email: email.trim() || undefined,
       pan: pan.trim().toUpperCase() || undefined,
+      // The server marks the PAN verified only if this proof checks out.
       panVerified: panState === 'ok',
+      panProof: panState === 'ok' ? panProof : undefined,
     });
     if (c) setSaved({ id: c.id, name: c.name });
   };
@@ -99,7 +113,7 @@ function CustomerSheet() {
     <Sheet title={`Add ${cfg.customer.toLowerCase()}`} subtitle="Only name and mobile number are needed." onClose={closeSheet}>
       <form onSubmit={save} className="space-y-4">
         <Field label="Full name">
-          <input autoFocus className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sumanth Patel" />
+          <input autoFocus className={inputCls} value={name} onChange={(e) => { setName(e.target.value); resetPan(); }} placeholder="e.g. Sumanth Patel" />
         </Field>
         <Field label="Mobile number" hint="Reminders, AutoPay link and receipts go here on WhatsApp.">
           <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
@@ -136,20 +150,32 @@ function CustomerSheet() {
                   value={pan}
                   onChange={(e) => {
                     setPan(e.target.value.toUpperCase());
-                    setPanState('idle');
+                    resetPan();
                   }}
                   placeholder="ABCDE1234F"
                 />
                 <button
                   type="button"
                   onClick={checkPan}
-                  disabled={pan.length !== 10 || panState === 'checking'}
+                  disabled={pan.length !== 10 || !panDob || panState === 'checking'}
                   className="px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold disabled:opacity-40 inline-flex items-center gap-1.5"
                 >
                   {panState === 'checking' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
                   Verify
                 </button>
               </div>
+              <input
+                type="date"
+                aria-label="Date of birth on the PAN card"
+                className={`${inputCls} mt-2`}
+                value={panDob}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => {
+                  setPanDob(e.target.value);
+                  resetPan();
+                }}
+              />
+              <p className="text-xs text-slate-500 mt-1">Date of birth on the PAN card. The full name above must match the card.</p>
               {panState === 'ok' && <p className="text-sm text-emerald-700 mt-1.5 font-medium">✓ {panMsg}</p>}
               {panState === 'error' && <p className="text-sm text-rose-600 mt-1.5">{panMsg}</p>}
             </Field>

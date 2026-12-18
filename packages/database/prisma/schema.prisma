@@ -108,6 +108,8 @@ model Business {
   settings          Json             @default("{}")
   /// PayU split settlement: the child merchant key PayU gives this business under CollectFlow's account.
   payuChildKey      String?
+  /// KYC results from APITxT: {pan:{...}, gst:{...}, bank:{...}}. Only what we need; never a full account number.
+  kyc               Json             @default("{}")
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
 

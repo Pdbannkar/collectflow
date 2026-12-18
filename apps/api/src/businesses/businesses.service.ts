@@ -1,11 +1,12 @@
-﻿import { Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { KycService } from '../kyc/kyc.service';
 
 @Injectable()
 export class BusinessesService {
   private readonly logger = new Logger(BusinessesService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private kyc: KycService) {}
 
   async register(data: any, ownerId: string) {
     const existing = await this.prisma.business.findFirst({ where: { ownerId } });
@@ -15,12 +16,17 @@ export class BusinessesService {
     const slugExists = await this.prisma.business.findUnique({ where: { slug: baseSlug } });
     const slug = slugExists ? `${baseSlug}-${Date.now()}` : baseSlug;
 
+    // A PAN counts as verified only with a proof from POST /kyc/pan made by this same user.
+    const pan = typeof data.pan === 'string' && /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(data.pan.trim().toUpperCase()) ? data.pan.trim().toUpperCase() : undefined;
+    const panVerified = !!pan && this.kyc.proofValid(data.panProof, pan, `user:${ownerId}`);
+    const kyc = panVerified ? { pan: { verified: true, nameMatch: true, dobMatch: true, panLast4: pan!.slice(-4), via: 'signup', at: new Date().toISOString() } } : {};
+
     const business = await this.prisma.business.create({
       data: {
         name: data.name, slug, category: data.category,
         ownerId, phone: data.phone, email: data.email,
         address: data.address, city: data.city, state: data.state,
-        pinCode: data.pinCode, pan: data.pan, gstin: data.gstin,
+        pinCode: data.pinCode, pan, gstin: data.gstin, kyc,
         businessType: data.businessType, website: data.website,
         description: data.description, status: 'PENDING',
       },
