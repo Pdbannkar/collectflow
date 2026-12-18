@@ -219,7 +219,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             )}
             <button
               onClick={() => openSheet({ type: 'mandate' })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold shadow-sm"
+              className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold shadow-sm"
             >
               <Plus className="w-4 h-4" /> New mandate
             </button>
@@ -237,11 +237,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           ))}
           <div className="flex justify-center">
             <button
-              onClick={() => openSheet({ type: 'collect' })}
-              aria-label="Collect payment"
+              onClick={() => openSheet({ type: 'mandate' })}
+              aria-label="New mandate"
               className="-mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-lg shadow-brand-600/40 flex items-center justify-center ring-4 ring-white"
             >
-              <IndianRupee className="w-6 h-6" />
+              <Plus className="w-7 h-7" />
             </button>
           </div>
           <TabLink {...MAIN_NAV[1]} label="Follow-ups" active={isActive(MAIN_NAV[1].href)} />
@@ -260,6 +260,15 @@ function Shell({ children }: { children: React.ReactNode }) {
               <span className="text-base font-bold text-slate-900">More</span>
               <button onClick={() => setMoreOpen(false)} className="p-2 text-slate-400"><X className="w-5 h-5" /></button>
             </div>
+            <button
+              onClick={() => {
+                setMoreOpen(false);
+                openSheet({ type: 'collect' });
+              }}
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <IndianRupee className="w-5 h-5 text-slate-500" /> Record a payment
+            </button>
             {[MAIN_NAV[3], MAIN_NAV[4], ...EXTRA_NAV].map(({ label, href, icon: Icon }) => (
               <Link key={href} href={href} className="flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-slate-700 hover:bg-slate-50">
                 <Icon className="w-5 h-5 text-slate-500" /> {label}
