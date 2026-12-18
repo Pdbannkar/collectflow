@@ -16,10 +16,11 @@ export class BusinessesService {
     const slugExists = await this.prisma.business.findUnique({ where: { slug: baseSlug } });
     const slug = slugExists ? `${baseSlug}-${Date.now()}` : baseSlug;
 
-    // Sign-up step 2: the PAN must have passed POST /kyc/pan for this same user (signed proof).
+    // Sign-up step 2 collects the PAN number (and date of birth, kept only in the browser). The PAN is
+    // checked at step 4 against the name the bank returns, unless it already passed POST /kyc/pan.
     const pan = typeof data.pan === 'string' ? data.pan.trim().toUpperCase() : '';
-    const proof = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) ? this.kyc.readProof(data.panProof, pan, `user:${ownerId}`) : null;
-    if (!proof) throw new BadRequestException('Verify your PAN before creating the business.');
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new BadRequestException('Enter a valid PAN, like ABCDE1234F.');
+    const proof = this.kyc.readProof(data.panProof, pan, `user:${ownerId}`);
     const businessType = cleanBusinessType(data.businessType);
     // Step 3: Udyam / GST numbers are saved as typed and checked later, only when needed.
     const udyam = typeof data.udyam === 'string' && data.udyam.trim() ? data.udyam.trim().toUpperCase().replace(/\s+/g, '') : undefined;
@@ -28,7 +29,9 @@ export class BusinessesService {
     if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new BadRequestException('Enter a valid 15-character GSTIN.');
     const at = new Date().toISOString();
     const kyc = {
-      pan: { verified: true, nameMatch: true, dobMatch: true, nameOnPan: proof.name, panLast4: pan.slice(-4), via: 'signup', at },
+      pan: proof
+        ? { verified: true, nameMatch: true, dobMatch: true, nameOnPan: proof.name, panLast4: pan.slice(-4), via: 'signup', at }
+        : { verified: false, panLast4: pan.slice(-4) },
       ...(udyam ? { details: { udyam, at } } : {}),
     };
 

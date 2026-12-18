@@ -219,9 +219,28 @@ function BankCard({ kyc, onDone }: { kyc: KycView; onDone: (r: unknown) => void 
   const [ifsc, setIfsc] = useState('');
   const [account, setAccount] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [holder, setHolder] = useState('');
-  const { busy, err, run } = useCheck(onDone);
+  const [dob, setDob] = useState('');
+  const [panName, setPanName] = useState('');
+  const [askName, setAskName] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   const b = kyc.bank;
+  const panDone = !!kyc.panCheck?.verified;
+  const submit = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      onDone(await api('/kyc/business/bank', {
+        method: 'POST',
+        json: { ifsc, accountNumber: account, ...(panDone ? {} : { dob: toDdMmYyyy(dob), ...(askName && panName.trim() ? { panName: panName.trim() } : {}) }) },
+      }));
+    } catch (e: any) {
+      if (e?.errors?.code === 'PAN_NAME_NEEDED') setAskName(true);
+      setErr(e?.message || 'Could not verify right now.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const mismatch = confirm.length > 0 && confirm !== account;
   return (
     <Row
@@ -239,18 +258,32 @@ function BankCard({ kyc, onDone }: { kyc: KycView; onDone: (r: unknown) => void 
         )
       }
     >
-      <form onSubmit={(e) => { e.preventDefault(); if (!mismatch) run('/kyc/business/bank', { ifsc, accountNumber: account, holderName: holder || undefined }); }} className="space-y-3">
-        <Field label="Account holder name"><input className={inputCls} value={holder} onChange={(e) => setHolder(e.target.value)} /></Field>
+      <form onSubmit={(e) => { e.preventDefault(); if (!mismatch) void submit(); }} className="space-y-3">
         <Field label="Account number"><input className={`${inputCls} font-mono`} inputMode="numeric" autoComplete="off" value={account} onChange={(e) => setAccount(e.target.value.replace(/\s/g, ''))} /></Field>
         <Field label="Account number again">
           <input className={`${inputCls} font-mono`} inputMode="numeric" autoComplete="off" value={confirm} onChange={(e) => setConfirm(e.target.value.replace(/\s/g, ''))} onPaste={(e) => e.preventDefault()} />
         </Field>
         {mismatch && <p className="text-sm text-rose-600">The two account numbers are different.</p>}
         <Field label="IFSC"><input className={`${inputCls} font-mono uppercase tracking-wider`} maxLength={11} value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} placeholder="HDFC0001234" /></Field>
-        <p className="text-xs text-slate-500">We keep only the IFSC, the last 4 digits and the name the bank returns, never the full account number.</p>
+        {!panDone && (
+          <Field label="Date of birth on your PAN" hint="Your PAN is confirmed with the name the bank gives us.">
+            <input type="date" className={inputCls} value={dob} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDob(e.target.value)} />
+          </Field>
+        )}
+        {!panDone && askName && (
+          <Field label="Your name as printed on your PAN card" hint="Needed because this account is in another name. The account is not checked again.">
+            <input className={inputCls} value={panName} onChange={(e) => setPanName(e.target.value)} />
+          </Field>
+        )}
+        <p className="text-xs text-slate-500">We get the account holder&apos;s name from the bank and keep only the IFSC, the last 4 digits and that name, never the full account number.</p>
         {err && <p className="text-sm text-rose-600">{err}</p>}
-        <Submit busy={busy} disabled={!kyc.panCheck?.verified || ifsc.length !== 11 || account.length < 6 || account !== confirm}>Verify account</Submit>
-        {!kyc.panCheck?.verified && <p className="text-xs text-slate-500">Verify your PAN first.</p>}
+        <Submit
+          busy={busy}
+          disabled={(!panDone && (!kyc.panNumber || !dob)) || (askName && panName.trim().length < 2) || ifsc.length !== 11 || account.length < 6 || account !== confirm}
+        >
+          Verify account
+        </Submit>
+        {!panDone && !kyc.panNumber && <p className="text-xs text-slate-500">Add your PAN first.</p>}
       </form>
     </Row>
   );

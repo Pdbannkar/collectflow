@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   School, Utensils, Smartphone, Dumbbell, Building, Briefcase, Home,
-  CheckCircle2, ArrowRight, ArrowLeft, RefreshCw, ShieldCheck, Check, User, AlertCircle, Landmark, Clock,
+  CheckCircle2, ArrowRight, ArrowLeft, RefreshCw, ShieldCheck, Check, AlertCircle, Landmark, Clock,
 } from 'lucide-react';
-import { verifyPan, validatePanFormat, PanCheck } from '@/lib/pan-verification';
+import { validatePanFormat, toDdMmYyyy } from '@/lib/pan-verification';
 import { api, publicApi, saveSession, currentUser, homeFor } from '@/lib/auth';
 import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
 import { Logo } from '@/components/brand';
@@ -15,10 +15,11 @@ import { Logo } from '@/components/brand';
 /**
  * Sign-up in four steps:
  *  1. Mobile number (OTP)
- *  2. PAN, checked against the name and date of birth
+ *  2. PAN number and date of birth (no name: the PAN is checked at step 4 against the bank's name)
  *  3. Business details; Udyam / GST numbers are saved but not checked yet
- *  4. Bank account, checked instantly; its name must match the business (or, for a proprietor or
- *     individual without Udyam, the PAN; an admin then reviews it)
+ *  4. Bank account number and IFSC, checked instantly. Its name must match the business (or, for a
+ *     proprietor or individual without Udyam, the PAN; an admin then reviews it). If the account is in
+ *     another name, the owner is asked for their own name as on the PAN.
  * After step 4 the business waits for approval. Until then AutoPay is capped at ₹10 a mandate and
  * ₹100 in total, and nothing is settled to it.
  */
@@ -56,7 +57,6 @@ export default function RegisterPage() {
   const [done, setDone] = useState<null | { review: boolean }>(null);
 
   // 1 · Mobile
-  const [ownerName, setOwnerName] = useState('');
   const [phone, setPhone] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
@@ -65,18 +65,19 @@ export default function RegisterPage() {
   const [otpChannels, setOtpChannels] = useState<OtpChannel[]>([]);
   const [phoneVerified, setPhoneVerified] = useState(false);
 
-  // 2 · PAN
+  // 2 · PAN (checked at step 4)
   const [pan, setPan] = useState('');
-  const [panName, setPanName] = useState('');
   const [panDob, setPanDob] = useState('');
-  const [panResult, setPanResult] = useState<PanCheck | null>(null);
+  const [panVerified, setPanVerified] = useState(false);
 
   // 3 · Business
   const [biz, setBiz] = useState({ name: '', category: 'SCHOOL', businessType: '', email: '', address: '', city: '', state: '', pinCode: '', udyam: '', gstin: '' });
   const setB = (k: keyof typeof biz, v: string) => setBiz((p) => ({ ...p, [k]: v }));
 
-  // 4 · Bank
-  const [holder, setHolder] = useState('');
+  // 4 · Bank (+ the owner's PAN name, only if the bank's name isn't theirs)
+  const [panName, setPanName] = useState('');
+  const [askPanName, setAskPanName] = useState(false);
+  const [askDob, setAskDob] = useState(false);
   const [account, setAccount] = useState('');
   const [account2, setAccount2] = useState('');
   const [ifsc, setIfsc] = useState('');
@@ -87,13 +88,13 @@ export default function RegisterPage() {
       if (!u) return;
       if (u.role !== 'BUSINESS_OWNER') return router.replace(homeFor(u));
       setPhone(u.phone);
-      setOwnerName((p) => p || u.name || '');
       setPhoneVerified(true);
       if (!u.businessId) return setStep(2);
       try {
-        const k = await api<{ bank?: { verified: boolean } }>('/kyc/business');
-        if (k.bank?.verified) router.replace('/dashboard');
-        else setStep(4);
+        const k = await api<{ bank?: { verified: boolean }; panCheck?: { verified: boolean } }>('/kyc/business');
+        if (k.bank?.verified) return router.replace('/dashboard');
+        setPanVerified(!!k.panCheck?.verified);
+        setStep(4);
       } catch {
         router.replace('/dashboard');
       }
@@ -135,7 +136,6 @@ export default function RegisterPage() {
   };
 
   const submit1 = () => {
-    if (ownerName.trim().length < 2) return setError('Please enter your full name.');
     if (!/^[6-9]\d{9}$/.test(phone)) return setError('Please enter a valid 10-digit mobile number.');
     if (phoneVerified) return setStep(2);
     if (!otpSent) return void sendOtp();
@@ -143,29 +143,14 @@ export default function RegisterPage() {
     void verifyPhone();
   };
 
-  // The PAN check needs the name as printed on the card; start from the owner's name in step 1.
-  useEffect(() => {
-    if (step === 2 && !panName && ownerName) setPanName(ownerName);
-  }, [step, panName, ownerName]);
-
-  // ── Step 2 ──
-  const submit2 = async () => {
-    if (panResult?.ok) return setStep(3);
+  // ── Step 2 ── (saved now, checked with the bank's name at step 4)
+  const submit2 = () => {
     const fmt = validatePanFormat(pan);
     if (!fmt.valid) return setError(fmt.error || 'Enter a valid PAN.');
-    if (panName.trim().length < 2 || !panDob) return setError('Enter the name as on the PAN card and the date of birth.');
-    setLoading(true);
-    try {
-      const r = await verifyPan(pan, panName, panDob);
-      if (!r.ok) return setError(r.message);
-      setPanResult(r);
-      // A personal PAN usually means a proprietorship; suggest it.
-      if (!biz.businessType && fmt.entityType?.startsWith('Individual')) setB('businessType', 'PROPRIETORSHIP');
-    } catch (e) {
-      fail(e, 'PAN check is not responding. Please try again.');
-    } finally {
-      setLoading(false);
-    }
+    if (!panDob) return setError('Enter your date of birth as on the PAN card.');
+    // A personal PAN usually means a proprietorship; suggest it.
+    if (!biz.businessType && fmt.entityType?.startsWith('Individual')) setB('businessType', 'PROPRIETORSHIP');
+    setStep(3);
   };
 
   // ── Step 3 ──
@@ -174,20 +159,19 @@ export default function RegisterPage() {
     if (biz.name.trim().length < 2) return setError('Enter your business name.');
     if (!biz.email.includes('@')) return setError('Enter a valid business email.');
     if (!biz.city.trim() || !biz.state.trim()) return setError('Enter city and state.');
-    if (!panResult?.ok) return setStep(2);
+    if (!validatePanFormat(pan).valid) return setStep(2);
     setLoading(true);
     try {
       const d = await api('/businesses/register', {
         method: 'POST',
         json: {
-          name: biz.name.trim(), category: biz.category, businessType: biz.businessType, ownerName: ownerName.trim(), phone,
+          name: biz.name.trim(), category: biz.category, businessType: biz.businessType, phone,
           email: biz.email.trim(), address: biz.address.trim(), city: biz.city.trim(), state: biz.state.trim(), pinCode: biz.pinCode.trim(),
           udyam: biz.udyam.trim() || undefined, gstin: biz.gstin.trim() || undefined,
-          pan: pan.trim().toUpperCase(), panProof: panResult.proof,
+          pan: pan.trim().toUpperCase(),
         },
       });
       saveSession(d);
-      setHolder((h) => h || biz.name.trim());
       setStep(4);
     } catch (e: any) {
       if (e?.status === 401) {
@@ -197,10 +181,9 @@ export default function RegisterPage() {
         setError('Your session expired. Please verify your mobile number again.');
       } else if (e?.status === 409) {
         setError('This number already has a business. Please sign in instead.');
-      } else if (/verify your pan/i.test(e?.message ?? '')) {
-        setPanResult(null);
+      } else if (/pan/i.test(e?.message ?? '')) {
         setStep(2);
-        setError('Your PAN check expired. Please verify it again.');
+        fail(e, 'Please check your PAN.');
       } else fail(e, 'Could not create your business. Please try again.');
     } finally {
       setLoading(false);
@@ -210,14 +193,24 @@ export default function RegisterPage() {
   // ── Step 4 ──
   const submit4 = async () => {
     if (account !== account2) return setError('The two account numbers are different.');
+    if (!panVerified && !panDob) {
+      setAskDob(true);
+      return setError('Enter your date of birth as on your PAN card.');
+    }
     setLoading(true);
     try {
       const k = await api<{ bank?: { match: 'BUSINESS' | 'PAN' } }>('/kyc/business/bank', {
         method: 'POST',
-        json: { ifsc, accountNumber: account, holderName: holder.trim() || undefined },
+        json: {
+          ifsc, accountNumber: account,
+          ...(panVerified ? {} : { dob: toDdMmYyyy(panDob), ...(askPanName && panName.trim() ? { panName: panName.trim() } : {}) }),
+        },
       });
       setDone({ review: k.bank?.match === 'PAN' });
-    } catch (e) {
+    } catch (e: any) {
+      const code = e?.errors?.code;
+      if (code === 'PAN_NAME_NEEDED') setAskPanName(true);
+      if (code === 'PAN_DOB_MISMATCH') setAskDob(true);
       fail(e, 'Could not verify this account. Please try again.');
     } finally {
       setLoading(false);
@@ -228,7 +221,7 @@ export default function RegisterPage() {
     e.preventDefault();
     setError('');
     if (step === 1) submit1();
-    else if (step === 2) void submit2();
+    else if (step === 2) submit2();
     else if (step === 3) void submit3();
     else void submit4();
   };
@@ -293,18 +286,11 @@ export default function RegisterPage() {
                   <>
                     <Head n={1} title="Your mobile number" text="You will sign in with this number. We send a code to confirm it." />
                     <div>
-                      <label className={label}>Full name of owner *</label>
-                      <div className="relative flex items-center rounded-xl border border-slate-300 focus-within:border-brand-600 bg-white overflow-hidden">
-                        <User className="w-4 h-4 text-slate-400 ml-3.5" />
-                        <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="e.g. Rajesh Kumar" className="w-full px-2.5 py-3 text-sm focus:outline-none" autoFocus />
-                      </div>
-                    </div>
-                    <div>
                       <label className={label}>Mobile number *</label>
                       <div className="flex items-center rounded-xl border border-slate-300 focus-within:border-brand-600 bg-white overflow-hidden">
                         <span className="px-3.5 py-3 bg-slate-50 border-r border-slate-200 text-sm font-bold text-slate-600">+91</span>
                         <input
-                          type="tel" inputMode="numeric" maxLength={10} value={phone} disabled={otpSent || phoneVerified}
+                          type="tel" inputMode="numeric" maxLength={10} value={phone} disabled={otpSent || phoneVerified} autoFocus
                           onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                           placeholder="98765 43210" className="w-full px-3.5 py-3 text-sm focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
                         />
@@ -333,33 +319,23 @@ export default function RegisterPage() {
 
                 {step === 2 && (
                   <>
-                    <Head n={2} title="PAN" text="Your personal PAN (for a proprietor or individual) or the firm's PAN. Checked instantly with the Income Tax Department." />
-                    <div>
-                      <label className={label}>PAN *</label>
-                      <input
-                        value={pan} maxLength={10} disabled={!!panResult?.ok} placeholder="ABCDE1234F"
-                        onChange={(e) => { setPan(e.target.value.toUpperCase()); setPanResult(null); }}
-                        className={`${input} font-mono uppercase tracking-wider font-bold disabled:bg-slate-50`}
-                      />
-                    </div>
+                    <Head n={2} title="PAN" text="Your personal PAN (proprietor or individual) or the firm's PAN. We confirm it with the Income Tax Department when you add your bank account." />
                     <div className="grid sm:grid-cols-2 gap-3">
                       <div>
-                        <label className={label}>Name on PAN *</label>
-                        <input value={panName} disabled={!!panResult?.ok} placeholder="Name on PAN card" onChange={(e) => { setPanName(e.target.value); setPanResult(null); }} className={`${input} disabled:bg-slate-50`} />
-                        <p className="text-[11px] text-slate-500 mt-1">Filled in from step 1. Change it only if your PAN card spells it differently.</p>
+                        <label className={label}>PAN *</label>
+                        <input
+                          value={pan} maxLength={10} placeholder="ABCDE1234F" autoFocus
+                          onChange={(e) => setPan(e.target.value.toUpperCase())}
+                          className={`${input} font-mono uppercase tracking-wider font-bold`}
+                        />
                       </div>
                       <div>
                         <label className={label}>Date of birth *</label>
-                        <input type="date" value={panDob} disabled={!!panResult?.ok} max={new Date().toISOString().slice(0, 10)} onChange={(e) => { setPanDob(e.target.value); setPanResult(null); }} className={`${input} disabled:bg-slate-50`} />
-                        <p className="text-[11px] text-slate-500 mt-1">For a firm or company PAN, the date of registration.</p>
+                        <input type="date" value={panDob} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPanDob(e.target.value)} className={input} />
+                        <p className="text-[11px] text-slate-500 mt-1">As on the PAN card. For a firm or company PAN, the date of registration.</p>
                       </div>
                     </div>
-                    {panResult?.ok && (
-                      <p className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4" /> {panResult.message} Name and date of birth match.
-                      </p>
-                    )}
-                    <Nav back={() => setStep(1)} loading={loading}>{panResult?.ok ? 'Continue' : 'Verify PAN'}</Nav>
+                    <Nav back={() => setStep(1)} loading={loading}>Continue</Nav>
                   </>
                 )}
 
@@ -429,10 +405,6 @@ export default function RegisterPage() {
                 {step === 4 && (
                   <>
                     <Head n={4} title="Bank account for payouts" text="Checked instantly, without sending money. Your collections are paid into this account." />
-                    <div>
-                      <label className={label}>Account holder name</label>
-                      <input value={holder} onChange={(e) => setHolder(e.target.value)} className={input} />
-                    </div>
                     <div className="grid sm:grid-cols-2 gap-3">
                       <div>
                         <label className={label}>Account number *</label>
@@ -447,13 +419,26 @@ export default function RegisterPage() {
                       <label className={label}>IFSC *</label>
                       <input maxLength={11} value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} placeholder="HDFC0001234" className={`${input} font-mono uppercase tracking-wider`} />
                     </div>
+                    {!panVerified && askDob && (
+                      <div>
+                        <label className={label}>Date of birth on your PAN *</label>
+                        <input type="date" value={panDob} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPanDob(e.target.value)} className={input} />
+                      </div>
+                    )}
+                    {!panVerified && askPanName && (
+                      <div>
+                        <label className={label}>Your name as printed on your PAN card *</label>
+                        <input value={panName} onChange={(e) => setPanName(e.target.value)} className={input} autoFocus />
+                        <p className="text-[11px] text-slate-500 mt-1">Needed because this account is in another name. We will not check the bank account again.</p>
+                      </div>
+                    )}
                     <p className="text-xs text-slate-500 flex gap-1.5">
                       <Landmark className="w-4 h-4 flex-shrink-0" />
-                      The name at the bank must match your business name. We keep only the IFSC, the last 4 digits and that name.
+                      We get the account holder&apos;s name from the bank. It must match your business name{personal ? ' or, for a savings account, the name on your PAN' : ''}. We keep only the IFSC, the last 4 digits and that name.
                     </p>
                     <button
                       type="submit"
-                      disabled={loading || ifsc.length !== 11 || account.length < 6 || account !== account2}
+                      disabled={loading || ifsc.length !== 11 || account.length < 6 || account !== account2 || (askPanName && panName.trim().length < 2)}
                       className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl text-sm font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50"
                     >
                       {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />} Verify account & finish

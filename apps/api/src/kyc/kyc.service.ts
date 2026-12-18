@@ -34,6 +34,8 @@ export type KycData = {
   details?: { udyam?: string; at?: string };
   bank?: { verified: boolean; ifsc: string; last4: string; nameAtBank?: string; match: 'BUSINESS' | 'PAN'; at: string };
   bankRejected?: { ifsc: string; last4: string; nameAtBank?: string; at: string };
+  /** A bank lookup kept for 30 minutes while we ask for the PAN name, so it isn't paid for twice. */
+  bankPending?: { key: string; ifsc: string; last4: string; nameAtBank?: string; at: string };
   review?: { needed: boolean; reason: string; at: string };
   /** Checks an admin has unlocked for one more change. */
   unlocked?: LockField[];
@@ -282,8 +284,14 @@ export class KycService {
   }
 
   /**
-   * The bank account collections are paid into. Its name at the bank must match the business:
-   *  - matches the business name (or its verified GST legal/trade name) → accepted;
+   * Sign-up step 4: the bank account collections are paid into, from just the account number and IFSC.
+   *
+   * If the PAN is not verified yet (sign-up only collects the PAN and date of birth), it is checked
+   * here against the name the bank returns. When the account is in another name (say, the shop's),
+   * the owner is asked for their own name as on the PAN; the bank lookup is reused, not repeated.
+   *
+   * Then the name at the bank must match the business:
+   *  - the business name (or its verified GST legal/trade name) → accepted;
    *  - a proprietorship or individual with no Udyam number, and it matches the name on the PAN →
    *    accepted, but held for an admin to review before it can receive settlements;
    *  - anything else → rejected.
@@ -292,29 +300,72 @@ export class KycService {
   async verifyBusinessBank(businessId: string, b: any) {
     const biz = await this.kycOf(businessId);
     this.assertEditable(biz.k, 'bank');
-    if (!biz.k.pan?.verified) throw new BadRequestException('Verify your PAN first.');
+    const panDone = !!biz.k.pan?.verified;
+    if (!panDone && !biz.pan) throw new BadRequestException('Add your PAN first.');
     const ifsc = String(b?.ifsc ?? '').trim().toUpperCase();
     const account = String(b?.accountNumber ?? '').replace(/[\s-]/g, '');
     if (!IFSC.test(ifsc)) throw new BadRequestException('Enter a valid IFSC, like HDFC0001234.');
     if (!/^[0-9A-Z]{6,30}$/i.test(account)) throw new BadRequestException('Enter a valid account number.');
-    const holder = String(b?.holderName ?? '').trim().slice(0, 100);
-    const r = await this.call('/api/pennyLess', { ifsc, account_number: account, ...(holder ? { name: holder } : {}) }, 'bank');
-    if (r.account_exists !== true) throw new BadRequestException('No active account with this number was found at this IFSC.');
+    const last4 = account.slice(-4);
+    const accountKey = this.sign(`acct:${ifsc}:${account}`);
 
-    const nameAtBank = r.name_at_bank ? String(r.name_at_bank) : undefined;
+    // Reuse a lookup of this same account from the last 30 minutes (we asked for the PAN name).
+    const p = biz.k.bankPending;
+    let nameAtBank: string | undefined;
+    if (p && p.key === accountKey && Date.now() - Date.parse(p.at) < PROOF_TTL_MS) {
+      nameAtBank = p.nameAtBank;
+    } else {
+      const r = await this.call('/api/pennyLess', { ifsc, account_number: account }, 'bank');
+      if (r.account_exists !== true) throw new BadRequestException('No active account with this number was found at this IFSC.');
+      nameAtBank = r.name_at_bank ? String(r.name_at_bank).slice(0, 100) : undefined;
+    }
+    const pending = { key: accountKey, ifsc, last4, nameAtBank, at: p?.key === accountKey ? p.at : now() };
+
+    // ── PAN, if sign-up left it unchecked ──
+    let panPatch: KycData['pan'] | undefined;
+    if (!panDone) {
+      const typed = String(b?.panName ?? '').trim();
+      const tryName = typed || nameAtBank;
+      if (!tryName) {
+        await this.save(businessId, { bankPending: pending });
+        throw new BadRequestException({ message: 'Enter your name as printed on your PAN card.', errors: { code: 'PAN_NAME_NEEDED' } });
+      }
+      const r = await this.checkPan(biz.pan, tryName, b?.dob);
+      if (!r.verified) throw new BadRequestException(`Your PAN is not valid with the Income Tax Department (status: ${r.status}). Contact support to correct it.`);
+      if (!r.dobMatch) {
+        await this.save(businessId, { bankPending: pending });
+        throw new BadRequestException({ message: 'The date of birth does not match your PAN.', errors: { code: 'PAN_DOB_MISMATCH' } });
+      }
+      if (!r.nameMatch) {
+        await this.save(businessId, { bankPending: pending });
+        throw new BadRequestException({
+          message: typed
+            ? 'This name does not match your PAN. Enter it exactly as printed on the card.'
+            : `This account is in the name ${nameAtBank}. Enter your own name as printed on your PAN card.`,
+          errors: { code: 'PAN_NAME_NEEDED', nameAtBank },
+        });
+      }
+      const { pan, ...rest } = r;
+      panPatch = { ...rest, verified: true, panLast4: pan.slice(-4), via: 'bank', at: now() };
+    }
+    const nameOnPan = panPatch?.nameOnPan ?? biz.k.pan?.nameOnPan;
+
+    // ── Bank name against the business ──
     const businessNames = [biz.name, biz.k.gst?.legalName, biz.k.gst?.tradeName];
-    const personal = PERSONAL_TYPES.includes(biz.businessType ?? '') && !biz.k.details?.udyam;
+    const personalType = PERSONAL_TYPES.includes(biz.businessType ?? '');
+    const personal = personalType && !biz.k.details?.udyam;
     const match: 'BUSINESS' | 'PAN' | null = businessNames.some((n) => namesMatch(nameAtBank, n))
       ? 'BUSINESS'
-      : personal && namesMatch(nameAtBank, biz.k.pan?.nameOnPan)
+      : personal && namesMatch(nameAtBank, nameOnPan)
         ? 'PAN'
         : null;
 
     if (!match) {
-      await this.save(businessId, { bankRejected: { ifsc, last4: account.slice(-4), nameAtBank, at: now() } });
+      // Keep a PAN that passed; only the account is refused.
+      await this.save(businessId, { ...(panPatch ? { pan: panPatch } : {}), bankPending: undefined, bankRejected: { ifsc, last4, nameAtBank, at: now() } });
       throw new BadRequestException(
         `The name on this bank account${nameAtBank ? ` (${nameAtBank})` : ''} does not match your business name` +
-          (personal ? ' or the name on your PAN.' : PERSONAL_TYPES.includes(biz.businessType ?? '') ? '. With a Udyam number, the account must be in the business name.' : '. The account must be in the business name.'),
+          (personal ? ' or the name on your PAN.' : personalType ? '. With a Udyam number, the account must be in the business name.' : '. The account must be in the business name.'),
       );
     }
 
@@ -322,12 +373,19 @@ export class KycService {
     const out = await this.save(
       businessId,
       {
-        bank: { verified: true, ifsc, last4: account.slice(-4), nameAtBank, match, at: now() },
+        ...(panPatch ? { pan: panPatch } : {}),
+        bank: { verified: true, ifsc, last4, nameAtBank, match, at: now() },
+        bankPending: undefined,
         bankRejected: undefined,
         review: match === 'PAN' ? { needed: true, reason: 'Bank account is in the owner’s name (matches PAN), not the business name.', at: now() } : undefined,
       },
       { relock: 'bank', extra: moveToReview ? { status: 'UNDER_REVIEW' } : {} },
     );
+    // The owner never typed their name at sign-up; the PAN holder's name becomes it.
+    if (panPatch?.nameOnPan) {
+      const owner = await this.prisma.business.findUnique({ where: { id: businessId }, select: { ownerId: true, owner: { select: { name: true } } } });
+      if (owner && !owner.owner?.name) await this.prisma.user.update({ where: { id: owner.ownerId }, data: { name: panPatch.nameOnPan } });
+    }
     if (moveToReview) {
       await this.prisma.businessVerification.create({
         data: { businessId, fromStatus: biz.status, toStatus: 'UNDER_REVIEW', note: `Sign-up complete; bank name matched ${match === 'PAN' ? 'the PAN (needs admin review)' : 'the business'}` },

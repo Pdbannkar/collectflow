@@ -60,8 +60,9 @@ async function unwrap(res: Response) {
   } catch {}
   if (!res.ok) {
     const msg = body?.message || body?.error?.message || (res.status === 429 ? 'Too many attempts. Please wait a minute.' : `Request failed (${res.status})`);
-    const err = new Error(Array.isArray(msg) ? msg[0] : msg) as Error & { status?: number };
+    const err = new Error(Array.isArray(msg) ? msg[0] : msg) as Error & { status?: number; errors?: any };
     err.status = res.status;
+    err.errors = body?.errors;
     throw err;
   }
   return body && typeof body === 'object' && 'data' in body ? body.data : body;
