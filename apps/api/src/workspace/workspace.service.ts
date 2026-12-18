@@ -175,6 +175,8 @@ export class WorkspaceService {
     if (count != null && (!Number.isFinite(count) || count < 1 || count > 1000)) throw new BadRequestException('Enter the number of payments (1 to 1000).');
     const start = String(b?.startDate ?? '');
     if (!YMD.test(start)) throw new BadRequestException('Enter a start date.');
+    // Check AutoPay limits before saving anything, so a refused plan isn't left half-made.
+    if (b?.autopay) await this.payu.assertMandateAllowed(id, amount);
 
     const plan = await this.prisma.paymentPlan.create({
       data: {
@@ -296,7 +298,7 @@ export class WorkspaceService {
   // ─── Settings & messages ───────────────────────────────────────────────
   async updateSettings(businessId: string | undefined, b: any) {
     const id = this.biz(businessId);
-    const cur = await this.prisma.business.findUnique({ where: { id }, select: { settings: true } });
+    const cur = await this.prisma.business.findUnique({ where: { id }, select: { settings: true, name: true, kyc: true } });
     const next: Record<string, any> = { ...((cur?.settings as object) ?? {}) };
     if (b?.industry && ['LENDING', 'RENT', 'MESS', 'EDUCATION', 'SUBSCRIPTION'].includes(b.industry)) next.industry = b.industry;
     if (b?.graceDays != null) next.graceDays = Math.max(0, Math.min(60, Math.floor(Number(b.graceDays) || 0)));
@@ -313,7 +315,11 @@ export class WorkspaceService {
       next.notify = Object.fromEntries(Object.entries(b.notify).filter(([, v]) => typeof v === 'boolean').slice(0, 20));
     }
     const data: Prisma.BusinessUpdateInput = { settings: next };
-    if (str(b?.businessName, 120)) data.name = str(b.businessName, 120);
+    if (str(b?.businessName, 120) && str(b.businessName, 120) !== cur?.name) {
+      // The bank account was matched to this name, so it is locked once the account is verified.
+      if ((cur?.kyc as any)?.bank?.verified) throw new BadRequestException('Your business name is locked after bank verification. Contact CollectFlow support to change it.');
+      data.name = str(b.businessName, 120);
+    }
     await this.prisma.business.update({ where: { id }, data });
   }
 

@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
-import { KycService } from '../kyc/kyc.service';
+import { KycService, cleanBusinessType } from '../kyc/kyc.service';
 
 @Injectable()
 export class BusinessesService {
@@ -16,18 +16,29 @@ export class BusinessesService {
     const slugExists = await this.prisma.business.findUnique({ where: { slug: baseSlug } });
     const slug = slugExists ? `${baseSlug}-${Date.now()}` : baseSlug;
 
-    // A PAN counts as verified only with a proof from POST /kyc/pan made by this same user.
-    const pan = typeof data.pan === 'string' && /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(data.pan.trim().toUpperCase()) ? data.pan.trim().toUpperCase() : undefined;
-    const panVerified = !!pan && this.kyc.proofValid(data.panProof, pan, `user:${ownerId}`);
-    const kyc = panVerified ? { pan: { verified: true, nameMatch: true, dobMatch: true, panLast4: pan!.slice(-4), via: 'signup', at: new Date().toISOString() } } : {};
+    // Sign-up step 2: the PAN must have passed POST /kyc/pan for this same user (signed proof).
+    const pan = typeof data.pan === 'string' ? data.pan.trim().toUpperCase() : '';
+    const proof = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) ? this.kyc.readProof(data.panProof, pan, `user:${ownerId}`) : null;
+    if (!proof) throw new BadRequestException('Verify your PAN before creating the business.');
+    const businessType = cleanBusinessType(data.businessType);
+    // Step 3: Udyam / GST numbers are saved as typed and checked later, only when needed.
+    const udyam = typeof data.udyam === 'string' && data.udyam.trim() ? data.udyam.trim().toUpperCase().replace(/\s+/g, '') : undefined;
+    if (udyam && !/^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/.test(udyam)) throw new BadRequestException('Enter the Udyam number like UDYAM-MH-12-1234567.');
+    const gstin = typeof data.gstin === 'string' && data.gstin.trim() ? data.gstin.trim().toUpperCase() : undefined;
+    if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new BadRequestException('Enter a valid 15-character GSTIN.');
+    const at = new Date().toISOString();
+    const kyc = {
+      pan: { verified: true, nameMatch: true, dobMatch: true, nameOnPan: proof.name, panLast4: pan.slice(-4), via: 'signup', at },
+      ...(udyam ? { details: { udyam, at } } : {}),
+    };
 
     const business = await this.prisma.business.create({
       data: {
         name: data.name, slug, category: data.category,
         ownerId, phone: data.phone, email: data.email,
         address: data.address, city: data.city, state: data.state,
-        pinCode: data.pinCode, pan, gstin: data.gstin, kyc,
-        businessType: data.businessType, website: data.website,
+        pinCode: data.pinCode, pan, gstin, kyc,
+        businessType, website: data.website,
         description: data.description, status: 'PENDING',
       },
     });

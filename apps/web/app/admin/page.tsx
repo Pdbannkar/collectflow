@@ -1,141 +1,256 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Building2, Users, CheckCircle2, XCircle, Clock,
-  AlertTriangle, ShieldCheck, Search, Filter
-} from 'lucide-react';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BadgeCheck, Building2, Landmark, Loader2, Lock, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
+import { api } from '@/lib/auth';
 
-export default function SuperAdminPage() {
-  const [businesses, setBusinesses] = useState([
-    { id: 'BIZ-01', name: 'Sunrise Public School', category: 'SCHOOL', owner: 'Rajesh Sharma', phone: '9800000001', city: 'Pune', status: 'APPROVED', gatewayStatus: 'ONBOARDED', plansCount: 148, totalVolume: 384000 },
-    { id: 'BIZ-02', name: 'Bright Future Tuition', category: 'TUITION', owner: 'Sanjay Verma', phone: '9800000002', city: 'Bangalore', status: 'APPROVED', gatewayStatus: 'ONBOARDED', plansCount: 85, totalVolume: 180000 },
-    { id: 'BIZ-03', name: 'Fresh Mess & Tiffin', category: 'MESS', owner: 'Prakash Rao', phone: '9800000003', city: 'Mumbai', status: 'UNDER_REVIEW', gatewayStatus: 'PENDING_DOCS', plansCount: 30, totalVolume: 75000 },
-    { id: 'BIZ-04', name: 'Smart Mobile Store', category: 'MOBILE_SHOP', owner: 'Amit Patel', phone: '9800000004', city: 'Delhi', status: 'APPROVED', gatewayStatus: 'ONBOARDED', plansCount: 42, totalVolume: 125000 },
-    { id: 'BIZ-05', name: 'City Electronics Hub', category: 'ELECTRONICS', owner: 'Vikas Gupta', phone: '9800000005', city: 'Chennai', status: 'PENDING', gatewayStatus: 'NOT_SUBMITTED', plansCount: 0, totalVolume: 0 },
-  ]);
+type Status = 'PENDING' | 'DOCUMENTS_REQUIRED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 
-  const [toast, setToast] = useState('');
+interface Biz {
+  id: string;
+  name: string;
+  category: string;
+  businessType?: string | null;
+  city: string;
+  state: string;
+  phone: string;
+  email: string;
+  gstin?: string | null;
+  panLast4?: string;
+  status: Status;
+  rejectionReason?: string | null;
+  payuChildKeySet: boolean;
+  createdAt: string;
+  owner: { name: string | null; phone: string };
+  _count: { mandates: number };
+  kyc: {
+    pan?: { verified: boolean; nameOnPan?: string; aadhaarLinked?: boolean };
+    gst?: { verified: boolean; legalName?: string; tradeName?: string };
+    details?: { udyam?: string };
+    bank?: { verified: boolean; ifsc: string; last4: string; nameAtBank?: string; match: 'BUSINESS' | 'PAN' };
+    bankRejected?: { ifsc: string; last4: string; nameAtBank?: string };
+    review?: { needed: boolean; reason: string };
+    unlocked?: string[];
+  };
+}
 
-  const handleUpdateStatus = (id: string, newStatus: string) => {
-    setBusinesses(
-      businesses.map((b) => (b.id === id ? { ...b, status: newStatus } : b))
-    );
-    setToast(`Business ${id} status updated to ${newStatus}.`);
-    setTimeout(() => setToast(''), 3500);
+const TABS: { key: Status | ''; label: string }[] = [
+  { key: 'UNDER_REVIEW', label: 'Waiting for approval' },
+  { key: 'PENDING', label: 'Sign-up not finished' },
+  { key: 'DOCUMENTS_REQUIRED', label: 'Changing details' },
+  { key: 'APPROVED', label: 'Approved' },
+  { key: 'REJECTED', label: 'Rejected' },
+  { key: '', label: 'All' },
+];
+
+const TONE: Record<Status, string> = {
+  PENDING: 'bg-slate-700 text-slate-300',
+  DOCUMENTS_REQUIRED: 'bg-amber-500/15 text-amber-300',
+  UNDER_REVIEW: 'bg-sky-500/15 text-sky-300',
+  APPROVED: 'bg-emerald-500/15 text-emerald-300',
+  REJECTED: 'bg-rose-500/15 text-rose-300',
+  SUSPENDED: 'bg-rose-500/15 text-rose-300',
+};
+
+const LABEL: Record<Status, string> = {
+  PENDING: 'Sign-up not finished',
+  DOCUMENTS_REQUIRED: 'Changing details',
+  UNDER_REVIEW: 'Waiting for approval',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+  SUSPENDED: 'Suspended',
+};
+
+const TYPE: Record<string, string> = {
+  PROPRIETORSHIP: 'Proprietorship', INDIVIDUAL: 'Individual', PARTNERSHIP: 'Partnership', LLP: 'LLP', COMPANY: 'Company', TRUST: 'Trust / Society', OTHER: 'Other',
+};
+
+/** Businesses that finished sign-up, for approval once PayU has verified them. */
+export default function AdminBusinessesPage() {
+  const [tab, setTab] = useState<Status | ''>('UNDER_REVIEW');
+  const [rows, setRows] = useState<Biz[] | null>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setRows(null);
+    setError('');
+    try {
+      setRows(await api<Biz[]>(`/admin/businesses${tab ? `?status=${tab}` : ''}`));
+    } catch (e: any) {
+      setError(e?.message || 'Could not load businesses.');
+      setRows([]);
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const act = async (id: string, path: string, json: unknown) => {
+    setError('');
+    try {
+      await api(`/admin/businesses/${id}/${path}`, { method: 'POST', json });
+      load();
+    } catch (e: any) {
+      setError(e?.message || 'Could not update.');
+    }
   };
 
   return (
-    <div className="space-y-8">
-      
-      {toast && (
-        <div className="p-3.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shadow-xl flex items-center justify-between">
-          <span>{toast}</span>
-          <button onClick={() => setToast('')}>✕</button>
+    <div className="space-y-6">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-white flex items-center gap-2">
+            <Building2 className="w-6 h-6 text-sky-400" /> Business approvals
+          </h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Approve a business after PayU has verified it. Until then its AutoPay is capped at ₹10 a mandate and ₹100 in total, and nothing is settled to it.
+          </p>
         </div>
+        <button onClick={load} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 hover:bg-slate-700">
+          <RefreshCw className="w-3.5 h-3.5" /> Refresh
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {TABS.map((t) => (
+          <button
+            key={t.key || 'all'}
+            onClick={() => setTab(t.key)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${tab === t.key ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="text-sm text-rose-300 bg-rose-500/10 rounded-xl px-4 py-3">{error}</p>}
+      {rows === null && <Loader2 className="w-6 h-6 text-slate-500 animate-spin" />}
+      {rows?.length === 0 && !error && <p className="text-sm text-slate-500">No businesses here.</p>}
+
+      <div className="space-y-4">
+        {rows?.map((b) => (
+          <Card key={b.id} b={b} act={act} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Check({ ok, warn, icon, label, children }: { ok: boolean; warn?: boolean; icon: React.ReactNode; label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3">
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+          {icon} {label}
+        </span>
+        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${ok ? (warn ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300') : 'bg-slate-800 text-slate-400'}`}>
+          {ok ? (warn ? 'Check' : 'Verified') : 'Not done'}
+        </span>
+      </div>
+      <div className="text-xs text-slate-400 space-y-0.5">{children}</div>
+    </div>
+  );
+}
+
+function Card({ b, act }: { b: Biz; act: (id: string, path: string, json: unknown) => void }) {
+  const [childKey, setChildKey] = useState('');
+  const [reason, setReason] = useState('');
+  const [unlock, setUnlock] = useState('bank');
+  const k = b.kyc ?? {};
+  const canApprove = !!k.pan?.verified && !!k.bank?.verified && b.status !== 'APPROVED';
+
+  return (
+    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-white">{b.name}</h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {TYPE[b.businessType ?? ''] ?? 'Type not set'} · {b.category} · {b.city}, {b.state}
+          </p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Owner {b.owner?.name ?? '—'} · {b.owner?.phone} · {b.email} · joined {new Date(b.createdAt).toLocaleDateString('en-IN')} · {b._count.mandates} mandates
+          </p>
+        </div>
+        <span className={`text-xs font-bold px-2.5 py-1 rounded-lg ${TONE[b.status]}`}>{LABEL[b.status]}</span>
+      </div>
+
+      {k.review?.needed && (
+        <p className="text-xs text-amber-300 bg-amber-500/10 rounded-lg px-3 py-2 flex items-center gap-1.5">
+          <ShieldAlert className="w-4 h-4 flex-shrink-0" /> {k.review.reason}
+        </p>
+      )}
+      {b.rejectionReason && b.status === 'REJECTED' && <p className="text-xs text-rose-300">Rejected: {b.rejectionReason}</p>}
+
+      <div className="grid sm:grid-cols-3 gap-3">
+        <Check ok={!!k.pan?.verified} icon={<ShieldCheck className="w-3.5 h-3.5" />} label="PAN">
+          {b.panLast4 && <p>••••••{b.panLast4}</p>}
+          {k.pan?.nameOnPan && <p>Name on PAN: {k.pan.nameOnPan}</p>}
+          {k.pan?.aadhaarLinked === false && <p className="text-amber-300">Not linked to Aadhaar</p>}
+        </Check>
+        <Check ok={!!k.gst?.verified || !!k.details?.udyam || !!b.gstin} warn={!k.gst?.verified} icon={<BadgeCheck className="w-3.5 h-3.5" />} label="GST / Udyam">
+          {b.gstin && <p>GSTIN {b.gstin}{k.gst?.verified ? ' (verified)' : ' (not checked)'}</p>}
+          {k.gst?.legalName && <p>{k.gst.legalName}</p>}
+          {k.details?.udyam && <p>{k.details.udyam} (not checked)</p>}
+          {!b.gstin && !k.details?.udyam && <p>None given</p>}
+        </Check>
+        <Check ok={!!k.bank?.verified} warn={k.bank?.match === 'PAN'} icon={<Landmark className="w-3.5 h-3.5" />} label="Bank account">
+          {k.bank && (
+            <>
+              <p>{k.bank.ifsc} · ••••{k.bank.last4}</p>
+              <p>Name at bank: {k.bank.nameAtBank ?? '—'}</p>
+              <p>{k.bank.match === 'PAN' ? 'Matches the PAN, not the business name' : 'Matches the business name'}</p>
+            </>
+          )}
+          {!k.bank && k.bankRejected && <p className="text-rose-300">Rejected: {k.bankRejected.nameAtBank ?? 'name'} did not match</p>}
+        </Check>
+      </div>
+
+      {(k.unlocked?.length ?? 0) > 0 && (
+        <p className="text-xs text-slate-400 flex items-center gap-1.5">
+          <Lock className="w-3.5 h-3.5" /> Unlocked for one change: {k.unlocked!.join(', ')}
+        </p>
       )}
 
-      {/* Header */}
-      <div>
-        <h2 className="text-2xl font-extrabold text-white tracking-tight">Registered Businesses & Compliance</h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Review business KYC status, gateway merchant approvals, and compliance verification.
-        </p>
+      <div className="grid lg:grid-cols-3 gap-3 pt-1">
+        <form
+          onSubmit={(e) => { e.preventDefault(); act(b.id, 'approve', { payuChildKey: childKey || undefined }); }}
+          className="flex gap-2"
+        >
+          <input
+            value={childKey}
+            onChange={(e) => setChildKey(e.target.value)}
+            placeholder={b.payuChildKeySet ? 'PayU child key saved' : 'PayU child merchant key'}
+            className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder:text-slate-500"
+          />
+          <button disabled={!canApprove} className="px-3 py-2 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold disabled:opacity-30 whitespace-nowrap">
+            Approve
+          </button>
+        </form>
+        <form onSubmit={(e) => { e.preventDefault(); if (reason.trim()) act(b.id, 'reject', { reason }); }} className="flex gap-2">
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Reason for rejecting"
+            className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder:text-slate-500"
+          />
+          <button disabled={!reason.trim() || b.status === 'REJECTED'} className="px-3 py-2 rounded-lg bg-rose-500/80 text-white text-xs font-bold disabled:opacity-30 inline-flex items-center gap-1">
+            <XCircle className="w-3.5 h-3.5" /> Reject
+          </button>
+        </form>
+        <form onSubmit={(e) => { e.preventDefault(); act(b.id, 'unlock', { field: unlock }); }} className="flex gap-2">
+          <select value={unlock} onChange={(e) => setUnlock(e.target.value)} className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white">
+            <option value="bank">Bank account</option>
+            <option value="pan">PAN</option>
+            <option value="gst">GST</option>
+            <option value="details">Udyam / GST numbers</option>
+          </select>
+          <button className="px-3 py-2 rounded-lg bg-slate-700 text-white text-xs font-bold whitespace-nowrap inline-flex items-center gap-1">
+            <Lock className="w-3.5 h-3.5" /> Unlock
+          </button>
+        </form>
       </div>
-
-      {/* Overview Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Total Businesses</span>
-          <div className="text-2xl font-extrabold text-white">5</div>
-          <span className="text-[11px] text-emerald-400">4 Active Onboarded</span>
-        </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Pending Review</span>
-          <div className="text-2xl font-extrabold text-amber-400">2</div>
-          <span className="text-[11px] text-slate-400">1 Document required</span>
-        </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Monthly Volume</span>
-          <div className="text-2xl font-extrabold text-white">₹7,64,000</div>
-          <span className="text-[11px] text-slate-400">Direct merchant settlements</span>
-        </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs text-slate-400 font-semibold uppercase">Active Mandates</span>
-          <div className="text-2xl font-extrabold text-brand-400">305</div>
-          <span className="text-[11px] text-emerald-400">UPI AutoPay / eNACH</span>
-        </div>
-      </div>
-
-      {/* Businesses Table */}
-      <div className="bg-slate-900 rounded-3xl border border-slate-800 overflow-hidden shadow-xl">
-        <div className="p-5 border-b border-slate-800">
-          <h3 className="text-sm font-bold text-white">Merchant Onboarding Directory</h3>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-300">
-            <thead className="bg-slate-800/80 text-slate-400 uppercase tracking-wider font-bold border-b border-slate-800">
-              <tr>
-                <th className="py-3.5 px-5">Business & Category</th>
-                <th className="py-3.5 px-4">Owner & City</th>
-                <th className="py-3.5 px-4">Platform Status</th>
-                <th className="py-3.5 px-4">Gateway Onboarding</th>
-                <th className="py-3.5 px-4">Volume</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              {businesses.map((b) => (
-                <tr key={b.id} className="hover:bg-slate-800/40 transition-colors">
-                  <td className="py-4 px-5">
-                    <div className="font-bold text-white text-sm">{b.name}</div>
-                    <div className="text-[11px] text-amber-400/80 font-mono">{b.category}</div>
-                  </td>
-                  <td className="py-4 px-4">
-                    <div className="font-medium text-slate-200">{b.owner}</div>
-                    <div className="text-[11px] text-slate-500">{b.city} • +91 {b.phone}</div>
-                  </td>
-                  <td className="py-4 px-4">
-                    <span className={`inline-block px-2.5 py-0.5 rounded text-[10px] font-bold ${
-                      b.status === 'APPROVED' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' :
-                      b.status === 'UNDER_REVIEW' ? 'bg-amber-950 text-amber-400 border border-amber-800' :
-                      'bg-slate-800 text-slate-400'
-                    }`}>
-                      {b.status}
-                    </span>
-                  </td>
-                  <td className="py-4 px-4 font-mono text-[11px] text-slate-300">
-                    {b.gatewayStatus}
-                  </td>
-                  <td className="py-4 px-4 font-bold text-white">
-                    {formatCurrency(b.totalVolume)}
-                  </td>
-                  <td className="py-4 px-4 text-right">
-                    {b.status === 'APPROVED' ? (
-                      <button
-                        onClick={() => handleUpdateStatus(b.id, 'SUSPENDED')}
-                        className="text-xs font-bold text-rose-400 hover:underline"
-                      >
-                        Suspend
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleUpdateStatus(b.id, 'APPROVED')}
-                        className="text-xs font-bold text-emerald-400 hover:underline"
-                      >
-                        Approve Merchant
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
+      <p className="text-[11px] text-slate-500">Unlock only when the owner asked support by email. Unlocking the PAN or bank account pauses approval until they verify again.</p>
     </div>
   );
 }

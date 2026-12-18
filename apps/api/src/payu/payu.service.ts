@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { randomBytes } from 'crypto';
@@ -6,6 +6,7 @@ import type { PaymentFrequency } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PayuClient } from './payu.client';
+import { PRE_APPROVAL_LIMITS } from '../kyc/kyc.service';
 import {
   MAX_ATTEMPTS, addPeriodsYmd, attemptSlots, isNonPeak, istDate, istMidnight, money, platformFee, Freq,
 } from '../common/ist';
@@ -67,9 +68,34 @@ export class PayuService {
 
   // ─── Mandate registration ──────────────────────────────────────────────
   /** Starts (or restarts) AutoPay for a plan and returns the link to send the customer. */
+  /**
+   * AutoPay needs a finished sign-up (bank account verified). Until an admin approves the business,
+   * each mandate is capped at ₹10 and all open mandates together at ₹100.
+   */
+  async assertMandateAllowed(businessId: string, amount: number, planId?: string) {
+    const biz = await this.prisma.business.findUnique({ where: { id: businessId }, select: { status: true, kyc: true } });
+    if (!biz) throw new NotFoundException('Business not found');
+    if (biz.status === 'REJECTED' || biz.status === 'SUSPENDED') throw new ForbiddenException('AutoPay is not available for this business. Please contact CollectFlow support.');
+    if (biz.status === 'APPROVED') return;
+    if (!(biz.kyc as any)?.bank?.verified) throw new ForbiddenException('Finish business verification (PAN and bank account) in Settings before setting up AutoPay.');
+    const { perMandate, total } = PRE_APPROVAL_LIMITS;
+    if (amount > perMandate) {
+      throw new BadRequestException(`Until your business is approved, each AutoPay can be up to ₹${perMandate}. You can collect larger amounts after approval.`);
+    }
+    const open = await this.prisma.mandate.aggregate({
+      where: { businessId, status: { in: ['PENDING', 'AUTHORISATION_REQUESTED', 'ACTIVE'] }, ...(planId ? { NOT: { planId } } : {}) },
+      _sum: { maxAmount: true },
+    });
+    const used = Number(open._sum.maxAmount ?? 0);
+    if (used + amount > total) {
+      throw new BadRequestException(`Until your business is approved, all AutoPay mandates together can be up to ₹${total} (₹${used} already used).`);
+    }
+  }
+
   async requestMandate(planId: string, businessId: string, irrevocable = false) {
     const plan = await this.prisma.paymentPlan.findFirst({ where: { id: planId, businessId } });
     if (!plan) throw new NotFoundException('Plan not found');
+    await this.assertMandateAllowed(businessId, Number(plan.instalmentAmount), planId);
     if (!BILLING_CYCLE[plan.frequency]) throw new BadRequestException('AutoPay supports daily, weekly, monthly and quarterly plans.');
     const open = await this.prisma.mandate.findFirst({
       where: { planId, status: { in: ['PENDING', 'AUTHORISATION_REQUESTED', 'ACTIVE'] } },
@@ -354,9 +380,10 @@ button{background:#4f46e5;color:#fff;border:0;border-radius:12px;padding:14px 22
 
   /** Sends the business its share through PayU split settlement, keeping CollectFlow's fee. */
   async splitAttempt(attemptId: string) {
-    const a = await this.prisma.paymentAttempt.findUnique({ where: { id: attemptId }, include: { business: { select: { payuChildKey: true } } } });
+    const a = await this.prisma.paymentAttempt.findUnique({ where: { id: attemptId }, include: { business: { select: { payuChildKey: true, status: true } } } });
     if (!a || a.status !== 'SUCCESS' || a.splitStatus === 'DONE') return;
-    if (!a.business.payuChildKey) {
+    // Settlement starts only once an admin has approved the business; held payouts go out on a later run.
+    if (!a.business.payuChildKey || a.business.status !== 'APPROVED') {
       await this.prisma.paymentAttempt.update({ where: { id: a.id }, data: { splitStatus: 'NOT_SET' } });
       return;
     }

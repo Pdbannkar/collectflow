@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 import axios from 'axios';
@@ -18,6 +18,27 @@ const IFSC = /^[A-Z]{4}0[A-Z0-9]{6,7}$/;
 const DOB = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const PROOF_TTL_MS = 30 * 60 * 1000;
 
+/** Legal forms. A proprietor or individual may be paid into an account in their own (PAN) name. */
+export const BUSINESS_TYPES = ['PROPRIETORSHIP', 'INDIVIDUAL', 'PARTNERSHIP', 'LLP', 'COMPANY', 'TRUST', 'OTHER'];
+const PERSONAL_TYPES = ['PROPRIETORSHIP', 'INDIVIDUAL'];
+
+/** Until an admin approves the business: each AutoPay mandate up to ₹10, and ₹100 across all of them. */
+export const PRE_APPROVAL_LIMITS = { perMandate: 10, total: 100 };
+
+type LockField = 'pan' | 'gst' | 'bank' | 'details';
+export const LOCK_FIELDS: LockField[] = ['pan', 'gst', 'bank', 'details'];
+
+export type KycData = {
+  pan?: { verified: boolean; nameOnPan?: string; panLast4?: string; aadhaarLinked?: boolean; at?: string; [k: string]: unknown };
+  gst?: { verified: boolean; legalName?: string; tradeName?: string; state?: string; matchesPan?: boolean; at?: string; [k: string]: unknown };
+  details?: { udyam?: string; at?: string };
+  bank?: { verified: boolean; ifsc: string; last4: string; nameAtBank?: string; match: 'BUSINESS' | 'PAN'; at: string };
+  bankRejected?: { ifsc: string; last4: string; nameAtBank?: string; at: string };
+  review?: { needed: boolean; reason: string; at: string };
+  /** Checks an admin has unlocked for one more change. */
+  unlocked?: LockField[];
+};
+
 /** APITxT error codes we can explain to the user; anything else is a generic failure. */
 const APITXT_ERRORS: Record<string, string> = {
   '206': 'This PAN does not look right. It should be like ABCDE1234F.',
@@ -29,7 +50,7 @@ const APITXT_ERRORS: Record<string, string> = {
   '213': 'This bank cannot be checked instantly. Please contact support.',
 };
 
-export type PanResult = { verified: boolean; status: string; category?: string; nameMatch: boolean; dobMatch: boolean; aadhaarLinked?: boolean };
+export type PanResult = { verified: boolean; status: string; category?: string; nameMatch: boolean; dobMatch: boolean; aadhaarLinked?: boolean; nameOnPan: string };
 
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\b(MR|MRS|MS|SHRI|SMT|M\/S)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -105,30 +126,37 @@ export class KycService {
       nameMatch: r.name_match === true,
       dobMatch: r.dob_match === true,
       aadhaarLinked: r.aadhaar_seeding_status ? String(r.aadhaar_seeding_status).toLowerCase() === 'y' : undefined,
+      // The name the Income Tax Department has; falls back to the name the user typed, which matched it.
+      nameOnPan: (r.full_name ? String(r.full_name) : name).slice(0, 100),
     };
   }
 
   /**
-   * A short-lived signed note that this PAN passed, so the "add customer" call can trust it without
-   * paying for a second check. Bound to the business, so it can't be reused elsewhere.
+   * A short-lived signed note that this PAN passed (with the name it matched), so a later call can
+   * trust it without paying for a second check. Bound to a business or user, so it can't be reused.
    */
-  panProof(pan: string, scope: string) {
-    const payload = Buffer.from(JSON.stringify({ pan, scope, exp: Date.now() + PROOF_TTL_MS })).toString('base64url');
+  panProof(pan: string, scope: string, nameOnPan?: string) {
+    const payload = Buffer.from(JSON.stringify({ pan, name: nameOnPan, scope, exp: Date.now() + PROOF_TTL_MS })).toString('base64url');
     return `${payload}.${this.sign(payload)}`;
   }
 
-  proofValid(proof: unknown, pan: string, scope: string) {
+  /** The proof's contents if it is genuine, unexpired and for this PAN and scope; otherwise null. */
+  readProof(proof: unknown, pan: string, scope: string): { pan: string; name?: string } | null {
     const [payload, sig] = String(proof ?? '').split('.');
-    if (!payload || !sig) return false;
+    if (!payload || !sig) return null;
     const want = Buffer.from(this.sign(payload));
     const got = Buffer.from(sig);
-    if (want.length !== got.length || !timingSafeEqual(want, got)) return false;
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
     try {
       const p = JSON.parse(Buffer.from(payload, 'base64url').toString());
-      return p.pan === pan && p.scope === scope && Number(p.exp) > Date.now();
+      return p.pan === pan && p.scope === scope && Number(p.exp) > Date.now() ? { pan: p.pan, name: p.name } : null;
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  proofValid(proof: unknown, pan: string, scope: string) {
+    return !!this.readProof(proof, pan, scope);
   }
 
   private sign(payload: string) {
@@ -138,25 +166,54 @@ export class KycService {
 
   // ─── Business KYC ──────────────────────────────────────────────────────
   private async kycOf(businessId: string) {
-    const b = await this.prisma.business.findUnique({ where: { id: businessId }, select: { kyc: true, pan: true, gstin: true, name: true, owner: { select: { name: true } } } });
+    const b = await this.prisma.business.findUnique({
+      where: { id: businessId },
+      select: { kyc: true, pan: true, gstin: true, name: true, businessType: true, status: true, owner: { select: { name: true } } },
+    });
     if (!b) throw new BadRequestException('Business not found');
-    return b;
+    return { ...b, k: ((b.kyc as Record<string, any>) ?? {}) as KycData };
   }
 
   async getBusinessKyc(businessId: string) {
     const b = await this.kycOf(businessId);
-    const k = (b.kyc as Record<string, any>) ?? {};
-    return { configured: this.configured, panNumber: b.pan ?? undefined, gstin: b.gstin ?? undefined, panCheck: k.pan, gst: k.gst, bank: k.bank };
+    const k = b.k;
+    return {
+      configured: this.configured,
+      status: b.status,
+      businessType: b.businessType ?? undefined,
+      panNumber: b.pan ?? undefined,
+      gstin: b.gstin ?? undefined,
+      udyam: k.details?.udyam,
+      panCheck: k.pan,
+      gst: k.gst,
+      bank: k.bank,
+      bankRejected: k.bankRejected,
+      review: k.review,
+      unlocked: k.unlocked ?? [],
+      limits: b.status === 'APPROVED' ? null : PRE_APPROVAL_LIMITS,
+    };
   }
 
-  private async saveKyc(businessId: string, key: 'pan' | 'gst' | 'bank', value: object, extra: { pan?: string; gstin?: string } = {}) {
+  /** Once verified, a check is locked until an admin unlocks it (after the owner asks support). */
+  private assertEditable(k: KycData, field: LockField) {
+    const done = field === 'details' ? !!k.bank?.verified : !!(k as any)[field]?.verified;
+    if (done && !(k.unlocked ?? []).includes(field)) {
+      const what = { pan: 'PAN', gst: 'GST number', bank: 'bank account', details: 'business registration details' }[field];
+      throw new ForbiddenException(`Your ${what} is verified and locked. To change it, contact CollectFlow support from your registered email.`);
+    }
+  }
+
+  private async save(businessId: string, patch: Partial<KycData>, opts: { relock?: LockField; extra?: Prisma.BusinessUpdateInput } = {}) {
     const b = await this.kycOf(businessId);
-    const kyc = { ...((b.kyc as Record<string, unknown>) ?? {}), [key]: { ...value, at: new Date().toISOString() } } as Prisma.InputJsonObject;
-    await this.prisma.business.update({ where: { id: businessId }, data: { kyc, ...extra } });
+    const kyc: KycData = { ...b.k, ...patch };
+    if (opts.relock) kyc.unlocked = (kyc.unlocked ?? []).filter((f) => f !== opts.relock);
+    await this.prisma.business.update({ where: { id: businessId }, data: { kyc: kyc as Prisma.InputJsonObject, ...(opts.extra ?? {}) } });
     return this.getBusinessKyc(businessId);
   }
 
   async verifyBusinessPan(businessId: string, b: any) {
+    const biz = await this.kycOf(businessId);
+    this.assertEditable(biz.k, 'pan');
     const r = await this.checkPan(b?.pan, b?.name, b?.dob);
     if (!r.verified) throw new BadRequestException(`This PAN is not valid with the Income Tax Department (status: ${r.status}).`);
     if (!r.nameMatch || !r.dobMatch) {
@@ -165,30 +222,77 @@ export class KycService {
       );
     }
     const { pan, ...rest } = r;
-    return this.saveKyc(businessId, 'pan', { ...rest, verified: true, panLast4: pan.slice(-4) }, { pan });
+    // Changed after support unlocked it: with the bank account still verified, it goes back for review.
+    const backToReview = biz.status === 'DOCUMENTS_REQUIRED' && !!biz.k.bank?.verified;
+    const out = await this.save(
+      businessId,
+      {
+        pan: { ...rest, verified: true, panLast4: pan.slice(-4), at: now() },
+        ...(backToReview ? { review: { needed: true, reason: 'PAN was changed after support unlocked it.', at: now() } } : {}),
+      },
+      { relock: 'pan', extra: { pan, ...(backToReview ? { status: 'UNDER_REVIEW' as const } : {}) } },
+    );
+    if (backToReview) {
+      await this.prisma.businessVerification.create({ data: { businessId, fromStatus: biz.status, toStatus: 'UNDER_REVIEW', note: 'PAN verified again after unlock' } });
+    }
+    return out;
+  }
+
+  /** Udyam and GST numbers as the owner typed them. Saved only, not checked, until we need to. */
+  async saveBusinessDetails(businessId: string, b: any) {
+    const biz = await this.kycOf(businessId);
+    this.assertEditable(biz.k, 'details');
+    const udyam = cleanUdyam(b?.udyam);
+    const gstin = cleanGstin(b?.gstin);
+    const type = b?.businessType === undefined ? undefined : cleanBusinessType(b.businessType);
+    if (biz.k.gst?.verified && gstin !== undefined && gstin !== biz.gstin) this.assertEditable(biz.k, 'gst');
+    return this.save(
+      businessId,
+      { details: { ...(biz.k.details ?? {}), udyam: udyam ?? undefined, at: now() } },
+      { relock: 'details', extra: { ...(gstin !== undefined ? { gstin } : {}), ...(type ? { businessType: type } : {}) } },
+    );
   }
 
   async verifyBusinessGst(businessId: string, b: any) {
+    const biz = await this.kycOf(businessId);
+    this.assertEditable(biz.k, 'gst');
     const gstin = String(b?.gstin ?? '').trim().toUpperCase();
     if (!GSTIN.test(gstin)) throw new BadRequestException('Enter a valid 15-character GSTIN.');
     const r = await this.call(`/api/gst/${gstin}`, { action: 'verify' }, 'GST');
     const status = String(r.status ?? '');
     const active = r.verified === true && status.toLowerCase() === 'active';
     if (!active) throw new BadRequestException(`This GSTIN is not active (status: ${status || 'unknown'}).`);
-    const biz = await this.kycOf(businessId);
-    return this.saveKyc(businessId, 'gst', {
-      verified: true,
-      status,
-      legalName: r.legal_name ?? undefined,
-      tradeName: r.trade_name ?? undefined,
-      businessType: r.business_type ?? undefined,
-      state: r.state ?? undefined,
-      // Characters 3–12 of a GSTIN are the PAN it was issued to.
-      matchesPan: biz.pan ? gstin.slice(2, 12) === biz.pan : undefined,
-    }, { gstin });
+    return this.save(
+      businessId,
+      {
+        gst: {
+          verified: true,
+          status,
+          legalName: r.legal_name ?? undefined,
+          tradeName: r.trade_name ?? undefined,
+          businessType: r.business_type ?? undefined,
+          state: r.state ?? undefined,
+          // Characters 3–12 of a GSTIN are the PAN it was issued to.
+          matchesPan: biz.pan ? gstin.slice(2, 12) === biz.pan : undefined,
+          at: now(),
+        },
+      },
+      { relock: 'gst', extra: { gstin } },
+    );
   }
 
+  /**
+   * The bank account collections are paid into. Its name at the bank must match the business:
+   *  - matches the business name (or its verified GST legal/trade name) → accepted;
+   *  - a proprietorship or individual with no Udyam number, and it matches the name on the PAN →
+   *    accepted, but held for an admin to review before it can receive settlements;
+   *  - anything else → rejected.
+   * Accepting it completes sign-up: the business moves to UNDER_REVIEW until an admin approves it.
+   */
   async verifyBusinessBank(businessId: string, b: any) {
+    const biz = await this.kycOf(businessId);
+    this.assertEditable(biz.k, 'bank');
+    if (!biz.k.pan?.verified) throw new BadRequestException('Verify your PAN first.');
     const ifsc = String(b?.ifsc ?? '').trim().toUpperCase();
     const account = String(b?.accountNumber ?? '').replace(/[\s-]/g, '');
     if (!IFSC.test(ifsc)) throw new BadRequestException('Enter a valid IFSC, like HDFC0001234.');
@@ -196,10 +300,62 @@ export class KycService {
     const holder = String(b?.holderName ?? '').trim().slice(0, 100);
     const r = await this.call('/api/pennyLess', { ifsc, account_number: account, ...(holder ? { name: holder } : {}) }, 'bank');
     if (r.account_exists !== true) throw new BadRequestException('No active account with this number was found at this IFSC.');
-    const biz = await this.kycOf(businessId);
-    const gstName = ((biz.kyc as any)?.gst?.legalName as string | undefined) ?? undefined;
+
     const nameAtBank = r.name_at_bank ? String(r.name_at_bank) : undefined;
-    const nameMatch = [holder, biz.name, biz.owner?.name, gstName].some((n) => namesMatch(nameAtBank, n));
-    return this.saveKyc(businessId, 'bank', { verified: true, ifsc, last4: account.slice(-4), nameAtBank, nameMatch });
+    const businessNames = [biz.name, biz.k.gst?.legalName, biz.k.gst?.tradeName];
+    const personal = PERSONAL_TYPES.includes(biz.businessType ?? '') && !biz.k.details?.udyam;
+    const match: 'BUSINESS' | 'PAN' | null = businessNames.some((n) => namesMatch(nameAtBank, n))
+      ? 'BUSINESS'
+      : personal && namesMatch(nameAtBank, biz.k.pan?.nameOnPan)
+        ? 'PAN'
+        : null;
+
+    if (!match) {
+      await this.save(businessId, { bankRejected: { ifsc, last4: account.slice(-4), nameAtBank, at: now() } });
+      throw new BadRequestException(
+        `The name on this bank account${nameAtBank ? ` (${nameAtBank})` : ''} does not match your business name` +
+          (personal ? ' or the name on your PAN.' : PERSONAL_TYPES.includes(biz.businessType ?? '') ? '. With a Udyam number, the account must be in the business name.' : '. The account must be in the business name.'),
+      );
+    }
+
+    const moveToReview = ['PENDING', 'DOCUMENTS_REQUIRED'].includes(biz.status);
+    const out = await this.save(
+      businessId,
+      {
+        bank: { verified: true, ifsc, last4: account.slice(-4), nameAtBank, match, at: now() },
+        bankRejected: undefined,
+        review: match === 'PAN' ? { needed: true, reason: 'Bank account is in the owner’s name (matches PAN), not the business name.', at: now() } : undefined,
+      },
+      { relock: 'bank', extra: moveToReview ? { status: 'UNDER_REVIEW' } : {} },
+    );
+    if (moveToReview) {
+      await this.prisma.businessVerification.create({
+        data: { businessId, fromStatus: biz.status, toStatus: 'UNDER_REVIEW', note: `Sign-up complete; bank name matched ${match === 'PAN' ? 'the PAN (needs admin review)' : 'the business'}` },
+      });
+    }
+    return out;
   }
+}
+
+const now = () => new Date().toISOString();
+
+const UDYAM = /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/;
+function cleanUdyam(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  const s = String(v ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!s) return null;
+  if (!UDYAM.test(s)) throw new BadRequestException('Enter the Udyam number like UDYAM-MH-12-1234567.');
+  return s;
+}
+function cleanGstin(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  const s = String(v ?? '').trim().toUpperCase();
+  if (!s) return null;
+  if (!GSTIN.test(s)) throw new BadRequestException('Enter a valid 15-character GSTIN.');
+  return s;
+}
+export function cleanBusinessType(v: unknown) {
+  const s = String(v ?? '').trim().toUpperCase();
+  if (!BUSINESS_TYPES.includes(s)) throw new BadRequestException('Choose your type of business.');
+  return s;
 }

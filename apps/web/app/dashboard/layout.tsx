@@ -11,6 +11,7 @@ import { StoreProvider, useStore } from '@/lib/store';
 import { GlobalSheets } from '@/components/sheets';
 import { cn } from '@/lib/utils';
 import { AuthGate, useSession } from '@/components/auth-gate';
+import { useKyc } from '@/components/business-kyc';
 import { logout } from '@/lib/auth';
 import { BrandIcon, BrandMark } from '@/components/brand';
 
@@ -43,6 +44,28 @@ function SampleDataBanner({ demo }: { demo: boolean }) {
         <span>
           <strong>Preview:</strong> your account is ready. Collection screens show sample data until PayU AutoPay goes live for your business.
         </span>
+      )}
+    </div>
+  );
+}
+
+/** Until sign-up is finished (or while under review), says what is limited and where to finish. */
+function VerificationBanner() {
+  const { kyc } = useKyc(true);
+  if (!kyc || kyc.status === 'APPROVED') return null;
+  const unfinished = kyc.status === 'PENDING' || kyc.status === 'DOCUMENTS_REQUIRED';
+  const text = unfinished
+    ? 'Finish business verification (PAN and bank account) to start AutoPay.'
+    : kyc.status === 'UNDER_REVIEW'
+      ? `Your business is under review. Until approved, each AutoPay is limited to ₹${kyc.limits?.perMandate ?? 10} (₹${kyc.limits?.total ?? 100} in total) and payouts wait for approval.`
+      : 'Your business is not approved for collections. Please contact CollectFlow support.';
+  return (
+    <div className="print:hidden bg-sky-50 border-b border-sky-200 text-sky-900 text-xs sm:text-sm px-4 sm:px-8 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span>{text}</span>
+      {unfinished && (
+        <Link href={kyc.bank?.verified ? '/dashboard/settings' : '/register'} className="font-bold underline">
+          Finish now →
+        </Link>
       )}
     </div>
   );
@@ -163,6 +186,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       {/* ─── Main ─── */}
       <div className="flex-1 flex flex-col min-w-0">
         {demo && <SampleDataBanner demo={demo} />}
+        {!demo && user?.role === 'BUSINESS_OWNER' && <VerificationBanner />}
         <header className="h-14 lg:h-16 bg-white/70 backdrop-blur-xl border-b border-slate-200/70 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-2 lg:hidden">
             <BrandIcon className="w-8 h-8" />

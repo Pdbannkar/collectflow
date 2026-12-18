@@ -6,7 +6,7 @@ import { useStore, INDUSTRIES, Industry, MAX_ATTEMPTS, NotifyEvent } from '@/lib
 import { EVENT_LABEL, EVENT_HELP } from '@/lib/status-view';
 import { Card, Field, inputCls, PageHeader } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { BusinessKyc } from '@/components/business-kyc';
+import { BusinessKyc, useKyc } from '@/components/business-kyc';
 
 const AUTO_EVENTS: NotifyEvent[] = [
   'PRE_DEBIT_NOTICE', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'RETRY_SCHEDULED', 'PAYMENT_OVERDUE', 'MANDATE_ACTIVE', 'MANDATE_PAUSED', 'MANDATE_CANCELLED',
@@ -14,6 +14,8 @@ const AUTO_EVENTS: NotifyEvent[] = [
 
 export default function SettingsPage() {
   const { settings, updateSettings, loadSample, resetDemo, cfg, live } = useStore();
+  // The bank account was matched to the business name, so the name is locked once it is verified.
+  const nameLocked = !!useKyc(live).kyc?.bank?.verified;
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -21,8 +23,8 @@ export default function SettingsPage() {
 
       {/* Business type */}
       <Section icon={<Building2 className="w-5 h-5 text-brand-600" />} title="Your business" text="CollectFlow changes its words and options to fit your business.">
-        <Field label="Business name">
-          <input className={inputCls} value={settings.businessName} onChange={(e) => updateSettings({ businessName: e.target.value })} />
+        <Field label="Business name" hint={nameLocked ? 'Locked after bank verification. Contact CollectFlow support to change it.' : undefined}>
+          <input className={cn(inputCls, nameLocked && 'bg-slate-50 text-slate-500')} readOnly={nameLocked} value={settings.businessName} onChange={(e) => updateSettings({ businessName: e.target.value })} />
         </Field>
         <div className="mt-3">
           <Field label="Business mobile number" hint="Shown on your customers' payment status page so they can call or WhatsApp you.">

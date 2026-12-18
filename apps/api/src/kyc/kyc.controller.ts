@@ -24,7 +24,7 @@ export class KycController {
     const r = await this.kyc.checkPan(b?.pan, b?.name, b?.dob);
     const ok = r.verified && r.nameMatch && r.dobMatch;
     const scope = req.user?.businessId ?? `user:${req.user?.id ?? ''}`;
-    return { ...r, ok, proof: ok ? this.kyc.panProof(r.pan, scope) : undefined };
+    return { ...r, ok, proof: ok ? this.kyc.panProof(r.pan, scope, r.nameOnPan) : undefined };
   }
 
   @Get('business')
@@ -36,6 +36,12 @@ export class KycController {
   @Post('business/pan')
   businessPan(@BusinessId() biz: string, @Body() b: any) {
     return this.kyc.verifyBusinessPan(this.need(biz), b);
+  }
+
+  /** Udyam / GST numbers and business type as typed. Saved, not checked. */
+  @Post('business/details')
+  businessDetails(@BusinessId() biz: string, @Body() b: any) {
+    return this.kyc.saveBusinessDetails(this.need(biz), b);
   }
 
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
