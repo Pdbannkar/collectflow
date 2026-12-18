@@ -143,15 +143,20 @@ export default function RegisterPage() {
     void verifyPhone();
   };
 
+  // The PAN check needs the name as printed on the card; start from the owner's name in step 1.
+  useEffect(() => {
+    if (step === 2 && !panName && ownerName) setPanName(ownerName);
+  }, [step, panName, ownerName]);
+
   // ── Step 2 ──
   const submit2 = async () => {
     if (panResult?.ok) return setStep(3);
     const fmt = validatePanFormat(pan);
     if (!fmt.valid) return setError(fmt.error || 'Enter a valid PAN.');
-    if ((panName || ownerName).trim().length < 2 || !panDob) return setError('Enter the name exactly as on the PAN card and the date of birth.');
+    if (panName.trim().length < 2 || !panDob) return setError('Enter the name as on the PAN card and the date of birth.');
     setLoading(true);
     try {
-      const r = await verifyPan(pan, panName || ownerName, panDob);
+      const r = await verifyPan(pan, panName, panDob);
       if (!r.ok) return setError(r.message);
       setPanResult(r);
       // A personal PAN usually means a proprietorship; suggest it.
@@ -339,8 +344,9 @@ export default function RegisterPage() {
                     </div>
                     <div className="grid sm:grid-cols-2 gap-3">
                       <div>
-                        <label className={label}>Name exactly as on PAN *</label>
-                        <input value={panName} disabled={!!panResult?.ok} placeholder={ownerName || 'Name on PAN card'} onChange={(e) => { setPanName(e.target.value); setPanResult(null); }} className={`${input} disabled:bg-slate-50`} />
+                        <label className={label}>Name on PAN *</label>
+                        <input value={panName} disabled={!!panResult?.ok} placeholder="Name on PAN card" onChange={(e) => { setPanName(e.target.value); setPanResult(null); }} className={`${input} disabled:bg-slate-50`} />
+                        <p className="text-[11px] text-slate-500 mt-1">Filled in from step 1. Change it only if your PAN card spells it differently.</p>
                       </div>
                       <div>
                         <label className={label}>Date of birth *</label>
