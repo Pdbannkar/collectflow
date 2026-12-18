@@ -17,7 +17,10 @@ export type OtpChannel = 'whatsapp' | 'sms';
  * template with a "Copy code" button, named in WHATSAPP_OTP_TEMPLATE (default cf_login_otp).
  * The user can also ask for the other channel (channel "sms" / "whatsapp" on /auth/otp/send).
  *
+ * WHATSAPP_OTP_VIA=apitxt sends WhatsApp codes through APITxT instead (needs APITXT_AUTH_KEY).
+ *
  * SMS_PROVIDER:
+ *   - "apitxt"  → APITxT OTP API (needs APITXT_AUTH_KEY; APITxT's own sender, no DLT of your own)
  *   - "infobip" → sends through Infobip (needs INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER,
  *                 and for India the DLT ids INFOBIP_DLT_ENTITY_ID + INFOBIP_DLT_TEMPLATE_ID)
  *   - "msg91"   → sends through MSG91 (needs MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID)
@@ -62,8 +65,14 @@ export class OtpService {
     return channel === 'sms' ? this.provider === 'console' : this.whatsapp?.name === 'console';
   }
 
+  /** WHATSAPP_OTP_VIA=apitxt: WhatsApp codes go through APITxT (its own WhatsApp number unless a template is set). */
+  private get waViaApitxt() {
+    const v = (this.cfg.get<string>('WHATSAPP_OTP_VIA') || '').trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+    return v === 'apitxt' && !!this.cfg.get<string>('APITXT_AUTH_KEY')?.trim();
+  }
+
   private get waReady() {
-    return !!this.whatsapp;
+    return this.waViaApitxt || !!this.whatsapp;
   }
 
   private get smsReady() {
@@ -71,6 +80,7 @@ export class OtpService {
     if (p === 'none' || (p === 'console' && this.isProduction)) return false;
     if (p === 'msg91') return !!(this.cfg.get<string>('MSG91_AUTH_KEY')?.trim() && this.cfg.get<string>('MSG91_OTP_TEMPLATE_ID')?.trim());
     if (p === 'renflair') return !!this.cfg.get<string>('RENFLAIR_API_KEY')?.trim();
+    if (p === 'apitxt') return !!this.cfg.get<string>('APITXT_AUTH_KEY')?.trim();
     if (p === 'infobip') return ['INFOBIP_BASE_URL', 'INFOBIP_API_KEY', 'INFOBIP_SENDER'].every((k) => !!this.cfg.get(k));
     return true;
   }
@@ -94,12 +104,13 @@ export class OtpService {
     return (['whatsapp', 'sms'] as OtpChannel[]).filter((c) => (c === 'sms' ? this.smsReady : this.waReady));
   }
 
-  private get provider(): 'infobip' | 'msg91' | 'renflair' | 'console' | 'none' {
+  private get provider(): 'infobip' | 'msg91' | 'renflair' | 'apitxt' | 'console' | 'none' {
     // Tolerate stray spaces/quotes from dashboard copy-paste, e.g. ' "Infobip" '.
     const p = (this.cfg.get<string>('SMS_PROVIDER') || '').trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
     if (p === 'infobip') return 'infobip';
     if (p === 'msg91') return 'msg91';
     if (p === 'renflair') return 'renflair';
+    if (p === 'apitxt') return 'apitxt';
     if (p === 'console' || (!p && !this.isProduction)) return 'console';
     return 'none';
   }
@@ -119,13 +130,17 @@ export class OtpService {
       const raw = (this.cfg.get<string>('SMS_PROVIDER') ?? '').trim();
       const shown = !raw
         ? 'not set'
-        : /^(renflair|msg91|infobip|console|none)$/i.test(raw)
+        : /^(renflair|apitxt|msg91|infobip|console|none)$/i.test(raw)
           ? `"${raw}"`
           : `an unrecognised value, ${raw.length} characters long`;
       this.logger.error(
         `SMS provider not configured (SMS_PROVIDER is ${shown}). ` +
-          'Set SMS_PROVIDER=renflair (with RENFLAIR_API_KEY), SMS_PROVIDER=msg91 (with MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID) or SMS_PROVIDER=infobip (with INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER).',
+          'Set SMS_PROVIDER=apitxt (with APITXT_AUTH_KEY), SMS_PROVIDER=renflair (with RENFLAIR_API_KEY), SMS_PROVIDER=msg91 (with MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID) or SMS_PROVIDER=infobip (with INFOBIP_BASE_URL, INFOBIP_API_KEY, INFOBIP_SENDER).',
       );
+      throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
+    }
+    if (p === 'apitxt' && !this.cfg.get<string>('APITXT_AUTH_KEY')?.trim()) {
+      this.logger.error('APITxT settings missing: APITXT_AUTH_KEY');
       throw new ServiceUnavailableException('Login by OTP is temporarily unavailable. Please try again later.');
     }
     if (p === 'renflair' && !this.cfg.get<string>('RENFLAIR_API_KEY')?.trim()) {
@@ -218,6 +233,7 @@ export class OtpService {
 
   /** WhatsApp Authentication template: body {{1}} is the code, and the "Copy code" button carries it too. */
   private async sendViaWhatsApp(phone: string, otp: string) {
+    if (this.waViaApitxt) return this.sendViaApitxt(phone, otp, 'whatsapp');
     try {
       await this.whatsapp!.sendTemplate({
         to: phone,
@@ -230,6 +246,43 @@ export class OtpService {
       this.logger.error(`WhatsApp OTP send failed: ${e?.message}`);
       throw new ServiceUnavailableException('Could not send the code on WhatsApp. Please try SMS.');
     }
+  }
+
+  /**
+   * APITxT unified OTP API: POST https://apitxt.com/api/sendOTP (form-encoded) with authkey, mobile, otp, channel.
+   * With no template, APITxT uses its own approved SMS sender / WhatsApp number. Optional:
+   * APITXT_SMS_TEMPLATE_ID (your SMS template), APITXT_WHATSAPP_TEMPLATE + APITXT_PROJECT_REF (your own WABA).
+   * The key goes in the POST body, never the URL, so it stays out of logs.
+   */
+  private async sendViaApitxt(phone: string, otp: string, channel: 'sms' | 'whatsapp') {
+    const v = (k: string) => this.cfg.get<string>(k)?.trim() || undefined;
+    const form = new URLSearchParams({ authkey: v('APITXT_AUTH_KEY')!, mobile: `91${phone}`, otp, channel, country: '91' });
+    if (channel === 'sms' && v('APITXT_SMS_TEMPLATE_ID')) form.set('template_id', v('APITXT_SMS_TEMPLATE_ID')!);
+    if (channel === 'whatsapp' && v('APITXT_WHATSAPP_TEMPLATE')) form.set('template_name', v('APITXT_WHATSAPP_TEMPLATE')!);
+    if (channel === 'whatsapp' && v('APITXT_PROJECT_REF')) form.set('project_ref_id', v('APITXT_PROJECT_REF')!);
+    let body: any;
+    try {
+      const r = await axios.post('https://apitxt.com/api/sendOTP', form.toString(), {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        timeout: 10_000,
+        responseType: 'text',
+        transformResponse: (x) => x,
+      });
+      try {
+        body = JSON.parse(r.data);
+      } catch {
+        body = { status: 'unparsed', message: String(r.data).slice(0, 200) };
+      }
+    } catch (e: any) {
+      const d = e?.response?.data;
+      this.logger.error(`APITxT ${channel} OTP request failed: ${e?.response?.status ?? ''} ${typeof d === 'string' ? d.slice(0, 200) : e?.message}`);
+      throw new ServiceUnavailableException('Could not send the OTP. Please try again in a minute.');
+    }
+    if (String(body?.status).toLowerCase() !== 'success') {
+      this.logger.error(`APITxT rejected the ${channel} OTP: ${String(body?.message ?? '').slice(0, 200)}`);
+      throw new ServiceUnavailableException('Could not send the OTP. Please try again in a minute.');
+    }
+    this.logger.log(`APITxT ${channel} OTP accepted (${body?.data?.request_id ?? 'no id'}, cost ${body?.data?.cost ?? '?'})`);
   }
 
   /**
@@ -278,6 +331,7 @@ export class OtpService {
     }
     if (this.provider === 'infobip') return this.sendViaInfobip(phone, otp);
     if (this.provider === 'renflair') return this.sendViaRenflair(phone, otp);
+    if (this.provider === 'apitxt') return this.sendViaApitxt(phone, otp, 'sms');
     // MSG91 Send OTP API v5: POST /api/v5/otp?template_id=&mobile=&otp=&otp_expiry= with an "authkey" header.
     // We generate and verify the OTP ourselves, so our code is passed in `otp` and fills ##OTP## in the
     // MSG91 template (which is linked to your DLT template in the MSG91 panel).
