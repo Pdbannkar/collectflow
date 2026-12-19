@@ -282,7 +282,15 @@ export class OtpService {
       this.logger.error(`APITxT rejected the ${channel} OTP: ${String(body?.message ?? '').slice(0, 200)}`);
       throw new ServiceUnavailableException('Could not send the OTP. Please try again in a minute.');
     }
-    this.logger.log(`APITxT ${channel} OTP accepted (${body?.data?.request_id ?? 'no id'}, cost ${body?.data?.cost ?? '?'})`);
+    const from =
+      channel === 'whatsapp'
+        ? form.get('template_name')
+          ? `template ${form.get('template_name')}${form.get('project_ref_id') ? ` on ${form.get('project_ref_id')}` : ' (no project ref)'}`
+          : "APITxT's default number (APITXT_WHATSAPP_TEMPLATE not set)"
+        : form.get('template_id')
+          ? `SMS template ${form.get('template_id')}`
+          : "APITxT's default SMS sender";
+    this.logger.log(`APITxT ${channel} OTP accepted via ${from} (${body?.data?.request_id ?? 'no id'}, cost ${body?.data?.cost ?? '?'})`);
   }
 
   /**
