@@ -10,7 +10,7 @@
 import type { Industry } from './industry';
 
 // ─── Types ──────────────────────────────────────────────────────────────
-export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY';
+export type Frequency = 'DAILY' | 'WEEKLY' | 'FORTNIGHTLY' | 'MONTHLY' | 'QUARTERLY';
 export type PayMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Payment Link';
 export type MandateStatus = 'PENDING' | 'ACTIVE' | 'PAUSED' | 'REVOKED';
 /** Demo-only: how this customer's bank account behaves when AutoPay hits it. */
@@ -49,6 +49,11 @@ export interface Plan {
   startDate: string; // yyyy-mm-dd
   status: 'ACTIVE' | 'PAUSED';
   mandate: Mandate | null;
+  /** Owner's note, e.g. room number or batch */
+  notes?: string;
+  /** true = this plan never charges a late fee */
+  noLateFee?: boolean;
+  createdAt?: string; // ISO
   /** Token for the public "Track your autopay" page /s/{token} */
   statusToken?: string;
 }
@@ -61,6 +66,10 @@ export interface Attempt {
   reason?: string;
   /** true when someone pressed "Re-hit mandate" */
   manual?: boolean;
+  /** Bank reference (UTR) of a successful debit */
+  ref?: string;
+  /** CollectFlow fee taken from this debit, incl. GST */
+  fee?: number;
 }
 
 export interface Collection {
@@ -173,14 +182,23 @@ export function addPeriods(start: string, freq: Frequency, n: number): Date {
   const d = parseDate(start);
   if (freq === 'DAILY') d.setDate(d.getDate() + n);
   if (freq === 'WEEKLY') d.setDate(d.getDate() + 7 * n);
+  if (freq === 'FORTNIGHTLY') d.setDate(d.getDate() + 14 * n);
   if (freq === 'MONTHLY') d.setMonth(d.getMonth() + n);
   if (freq === 'QUARTERLY') d.setMonth(d.getMonth() + 3 * n);
   return d;
 }
 
+/** CollectFlow's fee on one debit: 1% plus 18% GST on that 1% (1.18% in all). */
+export const FEE_RATE = 0.01;
+export const GST_RATE = 0.18;
+export function platformFee(amount: number): number {
+  return Math.round(amount * FEE_RATE * (1 + GST_RATE) * 100) / 100;
+}
+
 export const FREQ_LABEL: Record<Frequency, string> = {
   DAILY: 'Daily',
   WEEKLY: 'Weekly',
+  FORTNIGHTLY: 'Every 2 weeks',
   MONTHLY: 'Monthly',
   QUARTERLY: 'Every 3 months',
 };
@@ -188,6 +206,7 @@ export const FREQ_LABEL: Record<Frequency, string> = {
 export const FREQ_UNIT: Record<Frequency, string> = {
   DAILY: 'day',
   WEEKLY: 'week',
+  FORTNIGHTLY: '2 weeks',
   MONTHLY: 'month',
   QUARTERLY: '3 months',
 };
@@ -314,6 +333,10 @@ export function runAutopay(data: Data, now = new Date()): Data {
         amount: Math.max(0, d.amount - paidAmount(d)),
         reason: res.reason,
       };
+      if (res.ok) {
+        attempt.ref = `${at.getTime()}`.slice(-12);
+        attempt.fee = platformFee(attempt.amount);
+      }
       d = { ...d, attempts: [...d.attempts, attempt] };
       changed = true;
     }

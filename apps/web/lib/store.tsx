@@ -32,6 +32,8 @@ export interface Payment {
   reason?: string;
   ref?: string;
   by?: string;
+  /** AutoPay only: CollectFlow fee taken, incl. GST */
+  fee?: number;
 }
 
 export type Sheet =
@@ -202,6 +204,9 @@ interface StoreValue extends Data {
   /** 'link' when the AutoPay link sheet was opened (keep it on screen), 'done' when finished, false on error. */
   addPlan: (p: {
     customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean;
+    notes?: string;
+    /** false = never charge a late fee on this plan */
+    lateFee?: boolean;
     /** Name and mobile for the link sheet, when the customer was only just added (the list may not have it yet). */
     contact?: { name: string; phone: string };
   }) => Promise<'done' | 'link' | false>;
@@ -336,7 +341,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ...data.dues.flatMap((d) => [
         ...d.attempts.map<Payment>((a) => ({
           id: a.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: a.amount,
-          method: 'UPI AutoPay', status: a.ok ? 'SUCCESS' : 'FAILED', date: a.at, reason: a.reason,
+          method: 'UPI AutoPay', status: a.ok ? 'SUCCESS' : 'FAILED', date: a.at, reason: a.reason, ref: a.ref, fee: a.fee,
         })),
         ...d.collections.map<Payment>((c) => ({
           id: c.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: c.amount,
@@ -403,10 +408,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await call(() => api(`/workspace/plans/${planId}/mandate`, { method: 'DELETE' }), 'AutoPay cancelled. Collect future payments manually.');
       },
 
-      addPlan: async ({ autopay, contact, ...p }) => {
+      addPlan: async ({ autopay, contact, lateFee, ...p }) => {
         if (live) {
           const r = await call(
-            () => api<{ id: string; approvalUrl?: string }>('/workspace/plans', { method: 'POST', json: { ...p, autopay, locked: cfg.lockedMandate } }),
+            () => api<{ id: string; approvalUrl?: string }>('/workspace/plans', { method: 'POST', json: { ...p, autopay, lateFee, locked: cfg.lockedMandate } }),
             autopay ? undefined : `Plan created for ${name(p.customerId)}.`,
           );
           if (!r) return false;
@@ -418,6 +423,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         const created: Plan = {
           ...p,
+          notes: p.notes?.trim() || undefined,
+          noLateFee: lateFee === false || undefined,
+          createdAt: new Date().toISOString(),
           id: uid('P'),
           status: 'ACTIVE',
           statusToken: newStatusToken(),
@@ -425,8 +433,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? { status: 'PENDING', locked: cfg.lockedMandate, umrn: `PAYU${Date.now().toString().slice(-8)}`, createdAt: new Date().toISOString() }
             : null,
         };
-        setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...buildDues(created, [], new Date())] }));
-        showToast(autopay ? `Plan created. AutoPay approval link sent to ${name(p.customerId)} on WhatsApp.` : `Plan created for ${name(p.customerId)}.`);
+        const fresh = buildDues(created, [], new Date()).map((x) => (created.noLateFee ? { ...x, lateFeeWaived: true } : x));
+        setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...fresh] }));
+        if (autopay) {
+          // Demo: show the same success screen with a sample link.
+          showLink(`${window.location.origin}/demo-autopay/${created.id}`, p.customerId, contact);
+          return 'link';
+        }
+        showToast(`Plan created for ${name(p.customerId)}.`);
         return 'done';
       },
 

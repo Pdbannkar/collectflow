@@ -11,7 +11,19 @@ import { addPeriodsYmd, istDate, istMidnight, Freq } from '../common/ist';
  * The dashboard's data, in the same shape as apps/web/lib/engine.ts `Data`, read from and written to
  * the database for signed-in businesses. Keep the two in step.
  */
-const FREQS = ['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY'] as const;
+const FREQS = ['DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY'] as const;
+// UPI AutoPay does not accept debits below this.
+const MIN_AUTOPAY = 3;
+
+// The bank's reference (UTR) for a debit, from whatever field PayU used.
+function bankRef(r: unknown): string | undefined {
+  const o = (r ?? {}) as Record<string, unknown>;
+  for (const k of ['bank_ref_num', 'bank_ref_no', 'bankReferenceNumber', 'utr']) {
+    const v = o[k];
+    if (typeof v === 'string' && v.trim() && v.trim().toUpperCase() !== 'NA') return v.trim();
+  }
+  return undefined;
+}
 const MODES = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Payment Link'] as const;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const EVENTS = ['PRE_DEBIT_NOTICE', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'RETRY_SCHEDULED', 'PAYMENT_OVERDUE', 'MANDATE_ACTIVE', 'MANDATE_PAUSED', 'MANDATE_CANCELLED', 'STATUS_LINK'];
@@ -62,7 +74,7 @@ export class WorkspaceService {
       this.prisma.paymentSchedule.findMany({
         where: { businessId: id, plan: { status: { in: ['ACTIVE', 'PAUSED'] } } },
         orderBy: { dueDate: 'asc' },
-        include: { plan: { select: { customerId: true } }, paymentAttempts: { orderBy: { initiatedAt: 'asc' } }, collections: { orderBy: { recordedAt: 'asc' } } },
+        include: { plan: { select: { customerId: true, lateFeeAmount: true } }, paymentAttempts: { orderBy: { initiatedAt: 'asc' } }, collections: { orderBy: { recordedAt: 'asc' } } },
       }),
       this.prisma.manualCollection.findMany({ where: { businessId: id, scheduleId: null }, orderBy: { recordedAt: 'desc' } }),
       this.prisma.notification.findMany({ where: { businessId: id, provider: 'manual' }, orderBy: { createdAt: 'desc' }, take: 300 }),
@@ -85,6 +97,9 @@ export class WorkspaceService {
           frequency: p.frequency,
           count: p.numberOfInstalments,
           startDate: istDate(p.startDate),
+          notes: p.notes ?? undefined,
+          noLateFee: p.lateFeeAmount != null && Number(p.lateFeeAmount) === 0 ? true : undefined,
+          createdAt: p.createdAt.toISOString(),
           status: p.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
           statusToken: p.statusLinks[0]?.token,
           mandate: m && m.status !== 'CANCELLED'
@@ -114,9 +129,11 @@ export class WorkspaceService {
           amount: Number(a.amount),
           reason: a.failureReason ?? undefined,
           manual: a.manual || undefined,
+          ref: a.status === 'SUCCESS' ? (bankRef(a.providerResponse) ?? a.providerPaymentId ?? undefined) : undefined,
+          fee: a.platformFee != null ? Number(a.platformFee) : undefined,
         })),
         collections: s.collections.map((c) => this.collectionOut(c)),
-        lateFeeWaived: s.lateFeeWaived || undefined,
+        lateFeeWaived: s.lateFeeWaived || (s.plan.lateFeeAmount != null && Number(s.plan.lateFeeAmount) === 0) || undefined,
         promise: s.promiseDate ? { date: istDate(s.promiseDate), note: s.promiseNote ?? undefined, madeOn: istDate(s.promiseMadeOn ?? s.updatedAt) } : undefined,
         processing: s.paymentAttempts.some((a) => a.status === 'PENDING' || a.status === 'INITIATED') || undefined,
         payuPreDebitAt: s.payuPreDebitAt?.toISOString(),
@@ -175,6 +192,8 @@ export class WorkspaceService {
     if (count != null && (!Number.isFinite(count) || count < 1 || count > 1000)) throw new BadRequestException('Enter the number of payments (1 to 1000).');
     const start = String(b?.startDate ?? '');
     if (!YMD.test(start)) throw new BadRequestException('Enter a start date.');
+    if (b?.autopay && amount < MIN_AUTOPAY) throw new BadRequestException(`UPI AutoPay needs at least ₹${MIN_AUTOPAY} per payment.`);
+    const notes = str(b?.notes, 200) ?? null;
     // Check AutoPay limits before saving anything, so a refused plan isn't left half-made.
     if (b?.autopay) await this.payu.assertMandateAllowed(id, amount);
 
@@ -185,6 +204,7 @@ export class WorkspaceService {
         numberOfInstalments: count, instalmentAmount: amount,
         totalAmount: count ? amount * count : amount, outstandingAmount: count ? amount * count : amount,
         paymentMethod: b?.autopay ? 'UPI_AUTOPAY' : 'MANUAL', requiresMandate: !!b?.autopay, status: 'ACTIVE',
+        notes, lateFeeAmount: b?.lateFee === false ? 0 : null,
       },
     });
     await this.payu.buildSchedules(plan.id);

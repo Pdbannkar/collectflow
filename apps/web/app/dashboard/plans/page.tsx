@@ -84,7 +84,7 @@ export default function PlansPage() {
                     <Link href={`/dashboard/customers/${plan.customerId}`} className="text-base font-bold text-slate-900 truncate hover:underline block">
                       {c?.name ?? 'Unknown'}
                     </Link>
-                    <div className="text-sm text-slate-500">{plan.name}</div>
+                    <div className="text-sm text-slate-500">{plan.name}{plan.notes ? ` · ${plan.notes}` : ''}</div>
                   </div>
                   <div className="text-right">
                     <div className="text-lg font-extrabold text-slate-900">{formatCurrency(plan.amount)}</div>

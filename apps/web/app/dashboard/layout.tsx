@@ -232,7 +232,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       {/* ─── Mobile bottom tab bar ─── */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)] print:hidden">
         <div className="grid grid-cols-5 items-end h-16">
-          {[MAIN_NAV[0], MAIN_NAV[2]].map((item) => (
+          {[MAIN_NAV[0], MAIN_NAV[4]].map((item) => (
             <TabLink key={item.href} {...item} active={isActive(item.href)} />
           ))}
           <div className="flex justify-center">
@@ -244,10 +244,11 @@ function Shell({ children }: { children: React.ReactNode }) {
               <Plus className="w-7 h-7" />
             </button>
           </div>
-          <TabLink {...MAIN_NAV[1]} label="Follow-ups" active={isActive(MAIN_NAV[1].href)} />
+          <TabLink {...MAIN_NAV[3]} active={isActive(MAIN_NAV[3].href)} />
 
-          <button onClick={() => setMoreOpen(true)} className={cn('flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', moreOpen ? 'text-brand-700' : 'text-slate-500')}>
+          <button onClick={() => setMoreOpen(true)} className={cn('relative flex flex-col items-center justify-center gap-0.5 h-full text-[11px] font-semibold', moreOpen ? 'text-brand-700' : 'text-slate-500')}>
             <MoreHorizontal className="w-6 h-6" /> More
+            {followUps > 0 && <span className="absolute top-2 right-1/2 translate-x-4 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" aria-label={`${followUps} follow-ups`} />}
           </button>
         </div>
       </nav>
@@ -269,9 +270,10 @@ function Shell({ children }: { children: React.ReactNode }) {
             >
               <IndianRupee className="w-5 h-5 text-slate-500" /> Record a payment
             </button>
-            {[MAIN_NAV[3], MAIN_NAV[4], ...EXTRA_NAV].map(({ label, href, icon: Icon }) => (
+            {[MAIN_NAV[1], MAIN_NAV[2], ...EXTRA_NAV].map(({ label, href, icon: Icon, badge }: { label: string; href: string; icon: any; badge?: number }) => (
               <Link key={href} href={href} className="flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-slate-700 hover:bg-slate-50">
                 <Icon className="w-5 h-5 text-slate-500" /> {label}
+                {!!badge && <span className="ml-auto min-w-[1.5rem] px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-xs font-bold text-center">{badge}</span>}
               </Link>
             ))}
             <button onClick={signOut} className="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-base font-semibold text-rose-600 hover:bg-rose-50">

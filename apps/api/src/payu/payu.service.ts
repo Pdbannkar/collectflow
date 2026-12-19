@@ -14,6 +14,7 @@ import {
 const BILLING_CYCLE: Partial<Record<PaymentFrequency, { cycle: string; interval: number }>> = {
   DAILY: { cycle: 'DAILY', interval: 1 },
   WEEKLY: { cycle: 'WEEKLY', interval: 1 },
+  FORTNIGHTLY: { cycle: 'WEEKLY', interval: 2 },
   MONTHLY: { cycle: 'MONTHLY', interval: 1 },
   QUARTERLY: { cycle: 'MONTHLY', interval: 3 },
 };
@@ -96,7 +97,7 @@ export class PayuService {
     const plan = await this.prisma.paymentPlan.findFirst({ where: { id: planId, businessId } });
     if (!plan) throw new NotFoundException('Plan not found');
     await this.assertMandateAllowed(businessId, Number(plan.instalmentAmount), planId);
-    if (!BILLING_CYCLE[plan.frequency]) throw new BadRequestException('AutoPay supports daily, weekly, monthly and quarterly plans.');
+    if (!BILLING_CYCLE[plan.frequency]) throw new BadRequestException('AutoPay supports daily, weekly, every-2-weeks, monthly and quarterly plans.');
     const open = await this.prisma.mandate.findFirst({
       where: { planId, status: { in: ['PENDING', 'AUTHORISATION_REQUESTED', 'ACTIVE'] } },
       orderBy: { createdAt: 'desc' },

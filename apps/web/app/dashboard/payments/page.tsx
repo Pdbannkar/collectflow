@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Download, Plus, Receipt, Search, Send } from 'lucide-react';
 import { useStore, PayStatus } from '@/lib/store';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, formatPaise } from '@/lib/utils';
 import { Avatar, Card, EmptyState, PageHeader, Pills, StatusBadge } from '@/components/ui';
 
 type Filter = 'ALL' | PayStatus | 'AUTOPAY' | 'MANUAL';
@@ -20,12 +20,15 @@ export default function PaymentsPage() {
     if ((filter === 'SUCCESS' || filter === 'FAILED' || filter === 'PENDING') && p.status !== filter) return false;
     if (!term) return true;
     const c = customerById(p.customerId);
-    return (c?.name ?? '').toLowerCase().includes(term) || (c?.phone ?? '').includes(term);
+    return (c?.name ?? '').toLowerCase().includes(term) || (c?.phone ?? '').includes(term) || (p.ref ?? '').toLowerCase().includes(term);
   });
   const n = (s: PayStatus) => payments.filter((p) => p.status === s).length;
+  const received = shown.filter((p) => p.status === 'SUCCESS');
+  const receivedSum = received.reduce((t, p) => t + p.amount, 0);
+  const feeSum = received.reduce((t, p) => t + (p.fee ?? 0), 0);
 
   const exportCsv = () => {
-    const rows = [['Date', 'Customer', 'Mobile', 'For', 'Amount', 'Method', 'Status', 'Reason', 'Reference', 'Collected by']];
+    const rows = [['Date', 'Customer', 'Mobile', 'For', 'Amount', 'CollectFlow fee', 'You receive', 'Method', 'Status', 'Reason', 'Reference / UTR', 'Collected by']];
     shown.forEach((p) => {
       const c = customerById(p.customerId);
       rows.push([
@@ -34,6 +37,8 @@ export default function PaymentsPage() {
         c?.phone ?? '',
         plans.find((x) => x.id === p.planId)?.name ?? 'One-time',
         String(p.amount),
+        p.fee != null ? p.fee.toFixed(2) : '',
+        p.status === 'SUCCESS' ? (p.amount - (p.fee ?? 0)).toFixed(2) : '',
         p.method,
         p.status,
         p.reason ?? '',
@@ -68,7 +73,7 @@ export default function PaymentsPage() {
       <div className="space-y-3">
         <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-xl px-3.5 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
           <Search className="w-5 h-5 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or mobile" className="w-full py-3 text-base focus:outline-none bg-transparent" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, mobile or UTR" className="w-full py-3 text-base focus:outline-none bg-transparent" />
         </div>
         <Pills
           value={filter}
@@ -81,6 +86,21 @@ export default function PaymentsPage() {
             { value: 'FAILED', label: `Bounced (${n('FAILED')})` },
           ]}
         />
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <Card className="p-3">
+          <div className="text-[11px] text-slate-500">Received</div>
+          <div className="text-base font-bold text-slate-900 tabular-nums">{formatCurrency(receivedSum)}</div>
+        </Card>
+        <Card className="p-3">
+          <div className="text-[11px] text-slate-500">Fees (AutoPay)</div>
+          <div className="text-base font-bold text-slate-900 tabular-nums">{formatPaise(feeSum)}</div>
+        </Card>
+        <Card className="p-3">
+          <div className="text-[11px] text-slate-500">Payments</div>
+          <div className="text-base font-bold text-slate-900 tabular-nums">{received.length}</div>
+        </Card>
       </div>
 
       <Card className="overflow-hidden">
@@ -99,10 +119,13 @@ export default function PaymentsPage() {
                     <div className="text-sm text-slate-500 truncate">
                       {plan?.name ?? 'One-time'} · {p.method} ·{' '}
                       {new Date(p.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                      {p.ref && ` · ${p.ref}`}
+                      {p.ref && ` · ${p.method === 'UPI AutoPay' ? 'UTR ' : ''}${p.ref}`}
                       {p.by && ` · by ${p.by}`}
                     </div>
                     {p.reason && <div className="text-xs text-rose-600 mt-0.5">{p.reason}</div>}
+                    {p.status === 'SUCCESS' && p.fee != null && (
+                      <div className="text-xs text-slate-500 mt-0.5">Fee {formatPaise(p.fee)} · you get {formatPaise(p.amount - p.fee)}</div>
+                    )}
                   </div>
                   <div className="text-right space-y-1">
                     <div className="text-base font-bold text-slate-900">{formatCurrency(p.amount)}</div>
