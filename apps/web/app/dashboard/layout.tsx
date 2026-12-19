@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Home, Users, CalendarClock, Receipt, BarChart3, Settings, LogOut, Bell, BellRing,
-  Plus, IndianRupee, CheckCircle2, MoreHorizontal, X, Sparkles,
+  Plus, IndianRupee, CheckCircle2, MoreHorizontal, X, Sparkles, Wallet,
 } from 'lucide-react';
 import { StoreProvider, useStore } from '@/lib/store';
 import { GlobalSheets } from '@/components/sheets';
-import { cn } from '@/lib/utils';
+import { cn, formatCurrency } from '@/lib/utils';
 import { AuthGate, useSession } from '@/components/auth-gate';
 import { useKyc } from '@/components/business-kyc';
 import { logout } from '@/lib/auth';
@@ -74,7 +74,7 @@ function VerificationBanner() {
 function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { openSheet, toast, showToast, cfg, settings, openDues, statusOf, alerts } = useStore();
+  const { openSheet, toast, showToast, cfg, settings, openDues, statusOf, alerts, walletBalance } = useStore();
   const { user, demo } = useSession();
   const [moreOpen, setMoreOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -190,6 +190,15 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="relative flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openSheet({ type: 'wallet' })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-50 hover:bg-brand-100 border border-brand-200 text-brand-700 text-xs sm:text-sm font-bold tabular-nums transition-colors"
+              title="Open Wallet"
+            >
+              <Wallet className="w-4 h-4" />
+              <span>{formatCurrency(walletBalance ?? 0)}</span>
+            </button>
             <button onClick={openBell} aria-label="Alerts" className="relative p-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
               <Bell className="w-5 h-5" />
               {unread > 0 && (

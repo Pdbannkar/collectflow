@@ -1,14 +1,31 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Download } from 'lucide-react';
-import { useStore, startOfToday, daysBetween, toISODate, daysLate, shortDate } from '@/lib/store';
-import { formatCurrency } from '@/lib/utils';
-import { Card, PageHeader, ScoreBadge } from '@/components/ui';
+import { CheckCircle2, Clock, Download, Plus, Search, ShieldCheck, X, XCircle } from 'lucide-react';
+import { useStore, startOfToday, daysBetween, toISODate, daysLate, shortDate, CREDIT_REPORT_COST } from '@/lib/store';
+import { cn, formatCurrency } from '@/lib/utils';
+import { Card, EmptyState, PageHeader, ScoreBadge } from '@/components/ui';
+import { CreditCheckModal } from '@/components/credit-check-modal';
 
 export default function ReportsPage() {
-  const { payments, dues, customers, plans, statusOf, outstandingOf, openDues, scoreOf, customerById, planById, cfg, now } = useStore();
+  const { creditReports, completeCreditReport, payments, dues, customers, plans, statusOf, outstandingOf, openDues, scoreOf, customerById, planById, cfg, now, live } = useStore();
+  const [tab, setTab] = useState<'ANALYTICS' | 'CREDIT'>('CREDIT');
+  const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING_CONSENT' | 'COMPLETED' | 'EXPIRED'>('ALL');
+  const [askOpen, setAskOpen] = useState(false);
+  const [reqPhone, setReqPhone] = useState('');
+  const [reqName, setReqName] = useState('');
+  const [creditModalTarget, setCreditModalTarget] = useState<{ phone: string; name?: string } | null>(null);
+
+  const filteredReports = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return (creditReports ?? []).filter((rep) => {
+      if (statusFilter !== 'ALL' && rep.consentStatus !== statusFilter) return false;
+      if (!term) return true;
+      return (rep.customerName ?? '').toLowerCase().includes(term) || rep.customerPhone.includes(term);
+    });
+  }, [creditReports, statusFilter, q]);
 
   const r = useMemo(() => {
     const today = startOfToday(now);
@@ -101,9 +118,143 @@ export default function ReportsPage() {
       ),
     ]);
 
+  const cleanReqPhone = reqPhone.replace(/\D/g, '').slice(0, 10);
+  const reqPhoneValid = /^[6-9]\d{9}$/.test(cleanReqPhone);
+
   return (
     <div className="space-y-6">
-      <PageHeader title="Reports" subtitle={`${plans.length} plans · ${customers.length} ${cfg.customers.toLowerCase()}`} />
+      <PageHeader
+        title="Reports"
+        subtitle={`${plans.length} plans · ${customers.length} ${cfg.customers.toLowerCase()}`}
+        action={
+          tab === 'CREDIT' ? (
+            <button
+              type="button"
+              onClick={() => { setReqPhone(''); setReqName(''); setAskOpen(true); }}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold shadow-sm"
+            >
+              <Plus className="w-4 h-4" /> Request
+            </button>
+          ) : undefined
+        }
+      />
+
+      <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-200/70 max-w-sm">
+        <button
+          type="button"
+          onClick={() => setTab('CREDIT')}
+          className={cn('py-2.5 rounded-xl text-sm font-bold transition-all', tab === 'CREDIT' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-900')}
+        >
+          Credit Reports
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('ANALYTICS')}
+          className={cn('py-2.5 rounded-xl text-sm font-bold transition-all', tab === 'ANALYTICS' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-900')}
+        >
+          Collection Analytics
+        </button>
+      </div>
+
+      {tab === 'CREDIT' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <div className="flex-1 min-w-[200px] flex items-center gap-2 bg-white border border-slate-300 rounded-xl px-3.5 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
+              <Search className="w-5 h-5 text-slate-400" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer name or mobile" className="w-full py-3 text-sm sm:text-base focus:outline-none bg-transparent" />
+            </div>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} className="px-3.5 py-3 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700">
+              <option value="ALL">Status: All</option>
+              <option value="PENDING_CONSENT">Pending Consent</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="EXPIRED">Expired</option>
+            </select>
+          </div>
+          <Card className="overflow-hidden">
+            {filteredReports.length === 0 ? (
+              <EmptyState
+                icon={<ShieldCheck className="w-6 h-6" />}
+                title="No credit report requests yet."
+                text={`Check a customer's 300–900 bureau score via WhatsApp consent. ₹${CREDIT_REPORT_COST} is deducted only once the result arrives.`}
+                action={
+                  <button type="button" onClick={() => { setReqPhone(''); setReqName(''); setAskOpen(true); }} className="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-bold">
+                    + Request Credit Report
+                  </button>
+                }
+              />
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {filteredReports.map((rep) => {
+                  const completed = rep.consentStatus === 'COMPLETED';
+                  const pending = rep.consentStatus === 'PENDING_CONSENT';
+                  const score = rep.score ?? 0;
+                  const scoreCls = score >= 750 ? 'bg-emerald-50 text-emerald-700' : score >= 680 ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700';
+                  return (
+                    <li key={rep.id} className="px-4 sm:px-5 py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className={cn('w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0', completed ? 'bg-emerald-50 text-emerald-700' : pending ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700')}>
+                          {completed ? <CheckCircle2 className="w-5 h-5" /> : pending ? <Clock className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm sm:text-base font-bold text-slate-900 truncate">{rep.customerName || `Customer +91 ${rep.customerPhone}`}</div>
+                          <div className="text-xs text-slate-500 tabular-nums">+91 {rep.customerPhone} · {shortDate(rep.createdAt)}{completed && rep.feeDeducted ? ` · ₹${rep.feeDeducted} deducted` : ''}</div>
+                          {rep.reportSummary?.remarks && <div className="text-xs text-slate-600 mt-0.5">{rep.reportSummary.remarks}</div>}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 ml-auto">
+                        {completed && rep.score != null ? (
+                          <div className="text-right">
+                            <span className={cn('inline-flex px-3 py-1 rounded-full text-sm font-extrabold tabular-nums', scoreCls)}>Score {rep.score}</span>
+                            <div className="text-[11px] text-emerald-700 font-bold mt-0.5">Completed</div>
+                          </div>
+                        ) : pending ? (
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700">Pending Consent</span>
+                            {!live && <button type="button" onClick={() => completeCreditReport(rep.id)} className="px-3 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-bold">Complete</button>}
+                          </div>
+                        ) : (
+                          <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700">Expired</span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+
+          {askOpen && (
+            <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm" onClick={() => setAskOpen(false)}>
+              <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="text-lg font-extrabold text-slate-900">Request Credit Report</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">Enter customer mobile number to send WhatsApp consent.</p>
+                  </div>
+                  <button type="button" onClick={() => setAskOpen(false)} className="p-2 rounded-full text-slate-400 hover:bg-slate-100"><X className="w-5 h-5" /></button>
+                </div>
+                <label className="block">
+                  <span className="block text-sm font-semibold text-slate-700 mb-1.5">Customer Name (Optional)</span>
+                  <input className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:border-brand-600 focus:outline-none" value={reqName} onChange={(e) => setReqName(e.target.value)} placeholder="e.g. Rahul Sharma" />
+                </label>
+                <label className="block">
+                  <span className="block text-sm font-semibold text-slate-700 mb-1.5">Mobile Number *</span>
+                  <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-600">
+                    <span className="px-3.5 flex items-center bg-slate-50 text-slate-700 text-sm font-bold border-r border-slate-200">+91</span>
+                    <input type="tel" inputMode="numeric" maxLength={10} className="w-full px-3.5 py-3 text-sm font-semibold tabular-nums focus:outline-none" value={cleanReqPhone} onChange={(e) => setReqPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="9876543210" />
+                  </div>
+                </label>
+                <button type="button" disabled={!reqPhoneValid} onClick={() => { setAskOpen(false); setCreditModalTarget({ phone: cleanReqPhone, name: reqName.trim() || undefined }); }} className="w-full py-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold disabled:opacity-45">
+                  Continue
+                </button>
+              </div>
+            </div>
+          )}
+
+          {creditModalTarget && <CreditCheckModal phone={creditModalTarget.phone} name={creditModalTarget.name} onClose={() => setCreditModalTarget(null)} />}
+        </div>
+      ) : (
+        <>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Tile label="Collected this month" value={formatCurrency(r.total)} />
@@ -177,6 +328,8 @@ export default function ReportsPage() {
         </div>
         <p className="text-xs text-slate-400 mt-3">Report date {shortDate(now)}. For a single customer&apos;s statement, open the customer and press Print.</p>
       </Card>
+        </>
+      )}
     </div>
   );
 }

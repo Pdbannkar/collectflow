@@ -7,6 +7,7 @@ import { EVENT_LABEL, EVENT_HELP } from '@/lib/status-view';
 import { Card, Field, inputCls, PageHeader } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { BusinessKyc, useKyc } from '@/components/business-kyc';
+import { SettingsExtras } from '@/components/settings-extras';
 
 const AUTO_EVENTS: NotifyEvent[] = [
   'PRE_DEBIT_NOTICE', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'RETRY_SCHEDULED', 'PAYMENT_OVERDUE', 'MANDATE_ACTIVE', 'MANDATE_PAUSED', 'MANDATE_CANCELLED',
@@ -154,6 +155,8 @@ export default function SettingsPage() {
           WhatsApp charges a small fee for each message. For daily plans, turn off &quot;Payment received&quot; to save cost: customers already get a debit SMS from their bank.
         </p>
       </Section>
+
+      <SettingsExtras />
     </div>
   );
 }

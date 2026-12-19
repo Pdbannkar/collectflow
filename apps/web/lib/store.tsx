@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   Data, Customer, Plan, Due, OneTime, Settings, PayMode, Frequency, Scorecard, Alert, DueStatus, Behaviour,
+  WalletTransaction, CreditReport, StaffMember, KycDocItem, CREDIT_REPORT_COST,
   buildDues, runAutopay, dueStatus, outstanding, scorecard, alerts as buildAlerts, toISODate, startOfToday,
   addPeriods, daysBetween, simulateDebit, nextAttemptAt, paidAmount, MAX_ATTEMPTS, canDebit, isNonPeak,
 } from './engine';
@@ -45,6 +46,10 @@ export type Sheet =
   | { type: 'mandate' }
   /** The AutoPay approval link, with a QR code and a WhatsApp button */
   | { type: 'link'; url: string; who: string; phone?: string }
+  | { type: 'wallet' }
+  | { type: 'calendar' }
+  | { type: 'help' }
+  | { type: 'credit-report'; phone?: string; name?: string }
   | null;
 
 const uid = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -127,6 +132,35 @@ export function seed(industry: Industry, now = new Date()): Data {
     plans,
     dues: plans.flatMap((p) => buildDues(p, [], now)),
     oneTimes: [],
+    walletBalance: 0,
+    walletTxns: [],
+    creditReports: [],
+    staffMembers: [
+      { id: 'S1', name: 'Owner', phone: '9820011223', role: 'ADMIN', isActive: true, createdAt: today.toISOString() },
+      { id: 'S2', name: 'Priya Nair', phone: '9820044556', role: 'AGENT', isActive: true, createdAt: today.toISOString() },
+    ],
+    kycDocuments: [
+      { id: 'KD1', docType: 'PAN', fileName: 'business_pan_card.pdf', fileUrl: '#pan-doc', status: 'APPROVED', uploadedAt: new Date(today.getTime() - 15 * 86_400_000).toISOString() },
+      { id: 'KD2', docType: 'UDYAM', fileName: 'udyam_certificate.pdf', fileUrl: '#udyam-doc', status: 'APPROVED', uploadedAt: new Date(today.getTime() - 14 * 86_400_000).toISOString() },
+      { id: 'KD3', docType: 'GSTIN', fileName: 'gst_registration.pdf', fileUrl: '#gst-doc', status: 'PENDING', uploadedAt: new Date(today.getTime() - 2 * 86_400_000).toISOString() },
+    ],
+    bankAccount: {
+      holderName: sample.business,
+      maskedAccount: '************4821',
+      ifsc: 'HDFC0001234',
+      verified: true,
+    },
+    settlements: [
+      {
+        id: 'STL01',
+        grossAmount: 18500,
+        platformFee: 218.3,
+        netAmount: 18281.7,
+        utrNumber: 'HDFCR52026121400918231',
+        status: 'SETTLED',
+        settledAt: new Date(today.getTime() - 2 * 86_400_000).toISOString(),
+      },
+    ],
   };
   data = runAutopay(data, now);
 
@@ -228,6 +262,13 @@ interface StoreValue extends Data {
   rotateStatusLink: (planId: string) => void;
   logMessage: (m: { customerId: string; planId?: string; event: NotifyEvent; via: SentMessage['via'] }) => void;
   updateSettings: (s: Partial<Settings>) => void;
+  addWalletMoney: (amount: number, mode?: string) => Promise<boolean>;
+  requestCreditReport: (phone: string, customerName?: string) => Promise<CreditReport | null>;
+  completeCreditReport: (reportId: string) => Promise<CreditReport | null>;
+  addStaffMember: (m: { name: string; phone: string; role: 'ADMIN' | 'AGENT' }) => Promise<boolean>;
+  removeStaffMember: (id: string) => Promise<void>;
+  uploadKycDocument: (d: { docType: KycDocItem['docType']; fileName: string; fileUrl: string }) => Promise<boolean>;
+  requestBankChange: (note: string) => Promise<void>;
   loadSample: (industry: Industry) => void;
   resetDemo: () => void;
 
@@ -243,15 +284,26 @@ export const STORAGE_KEY = 'collectflow_demo_v3';
 
 /** Data saved before status links existed gets a token for every plan. */
 export function migrate(d: Data): Data {
-  if (d.plans.every((p) => p.statusToken) && d.messages) return d;
-  return { ...d, messages: d.messages ?? [], plans: d.plans.map((p) => (p.statusToken ? p : { ...p, statusToken: newStatusToken() })) };
+  const base = d.plans.every((p) => p.statusToken) && d.messages ? d : { ...d, messages: d.messages ?? [], plans: d.plans.map((p) => (p.statusToken ? p : { ...p, statusToken: newStatusToken() })) };
+  return {
+    ...base,
+    walletBalance: base.walletBalance ?? 0,
+    walletTxns: base.walletTxns ?? [],
+    creditReports: base.creditReports ?? [],
+    staffMembers: base.staffMembers ?? [],
+    kycDocuments: base.kycDocuments ?? [],
+    settlements: base.settlements ?? [],
+  };
 }
 
 function initialIndustry(): Industry {
   return 'EDUCATION';
 }
 
-const EMPTY: Data = { settings: DEFAULT_SETTINGS, customers: [], plans: [], dues: [], oneTimes: [], messages: [] };
+const EMPTY: Data = {
+  settings: DEFAULT_SETTINGS, customers: [], plans: [], dues: [], oneTimes: [], messages: [],
+  walletBalance: 0, walletTxns: [], creditReports: [], staffMembers: [], kycDocuments: [], settlements: [],
+};
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const { demo } = useSession();
@@ -611,6 +663,144 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateSettings: (patch) => {
         setData((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
         if (live) void call(() => api('/workspace/settings', { method: 'PUT', json: patch }));
+      },
+
+      addWalletMoney: async (amount, mode = 'UPI') => {
+        if (amount <= 0) return false;
+        if (live) {
+          const r = await call(() => api<{ balance: number }>('/workspace/wallet/topup', { method: 'POST', json: { amount, mode } }), `₹${amount.toLocaleString('en-IN')} added to your wallet.`);
+          return !!r;
+        }
+        const txn: WalletTransaction = {
+          id: uid('WT'),
+          type: 'CREDIT',
+          amount,
+          reason: `Wallet top-up via ${mode}`,
+          referenceId: `TOP${Date.now().toString().slice(-6)}`,
+          createdAt: new Date().toISOString(),
+        };
+        setData((d) => ({
+          ...d,
+          walletBalance: Math.round(((d.walletBalance ?? 0) + amount) * 100) / 100,
+          walletTxns: [txn, ...(d.walletTxns ?? [])],
+        }));
+        showToast(`₹${amount.toLocaleString('en-IN')} added to your wallet.`);
+        return true;
+      },
+
+      requestCreditReport: async (phone, customerName) => {
+        const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+        if (cleanPhone.length !== 10) return null;
+        if ((data.walletBalance ?? 0) < CREDIT_REPORT_COST) {
+          showToast(`Insufficient wallet balance. Need ₹${CREDIT_REPORT_COST} to check credit score.`);
+          return null;
+        }
+        if (live) {
+          return call(
+            () => api<CreditReport>('/workspace/credit-reports', { method: 'POST', json: { phone: cleanPhone, customerName } }),
+            `WhatsApp consent link sent to +91 ${cleanPhone}. ₹${CREDIT_REPORT_COST} will be deducted once the result arrives.`,
+          );
+        }
+        const rep: CreditReport = {
+          id: uid('CR'),
+          customerName: customerName?.trim() || undefined,
+          customerPhone: cleanPhone,
+          consentStatus: 'PENDING_CONSENT',
+          score: null,
+          feeDeducted: 0,
+          createdAt: new Date().toISOString(),
+        };
+        setData((d) => ({ ...d, creditReports: [rep, ...(d.creditReports ?? [])] }));
+        showToast(`WhatsApp consent link sent to +91 ${cleanPhone}. ₹${CREDIT_REPORT_COST} is deducted only once the result is in.`);
+        return rep;
+      },
+
+      completeCreditReport: async (reportId) => {
+        if (live) {
+          return call(
+            () => api<CreditReport>(`/workspace/credit-reports/${reportId}/complete`, { method: 'POST' }),
+            `Credit report retrieved. ₹${CREDIT_REPORT_COST} deducted from wallet.`,
+          );
+        }
+        const cur = (data.creditReports ?? []).find((x) => x.id === reportId);
+        if (!cur) return null;
+        if (cur.consentStatus === 'COMPLETED') return cur;
+        if ((data.walletBalance ?? 0) < CREDIT_REPORT_COST) {
+          showToast(`Insufficient wallet balance to unlock result (₹${CREDIT_REPORT_COST} needed).`);
+          return null;
+        }
+        const seedNum = cur.customerPhone.split('').reduce((a, ch) => a + Number(ch) * 17, 0);
+        const score = 620 + (seedNum % 220);
+        const completed: CreditReport = {
+          ...cur,
+          consentStatus: 'COMPLETED',
+          score,
+          feeDeducted: CREDIT_REPORT_COST,
+          reportSummary: {
+            bureau: 'Experian / CRIF Soft Pull',
+            activeLoans: (seedNum % 3) + 1,
+            overdueAccounts: score < 690 ? 1 : 0,
+            creditUtilizationPct: 18 + (seedNum % 45),
+            remarks: score >= 750 ? 'Low risk · Strong repayment history' : score >= 690 ? 'Moderate risk · Regular payments' : 'High caution · Recent DPD detected',
+          },
+        };
+        const txn: WalletTransaction = {
+          id: uid('WT'),
+          type: 'DEBIT',
+          amount: CREDIT_REPORT_COST,
+          reason: `Credit report for +91 ${cur.customerPhone}`,
+          referenceId: reportId,
+          createdAt: new Date().toISOString(),
+        };
+        setData((d) => ({
+          ...d,
+          walletBalance: Math.max(0, Math.round(((d.walletBalance ?? 0) - CREDIT_REPORT_COST) * 100) / 100),
+          walletTxns: [txn, ...(d.walletTxns ?? [])],
+          creditReports: (d.creditReports ?? []).map((x) => (x.id === reportId ? completed : x)),
+        }));
+        showToast(`Credit score ${score} retrieved. ₹${CREDIT_REPORT_COST} deducted from wallet.`);
+        return completed;
+      },
+
+      addStaffMember: async (m) => {
+        const cleanPhone = m.phone.replace(/\D/g, '').slice(-10);
+        if (!m.name.trim() || cleanPhone.length !== 10) return false;
+        if (live) {
+          const r = await call(() => api<StaffMember>('/workspace/staff', { method: 'POST', json: { ...m, phone: cleanPhone } }), `${m.name} added as ${m.role === 'ADMIN' ? 'Admin' : 'Agent'}.`);
+          return !!r;
+        }
+        const created: StaffMember = { id: uid('ST'), name: m.name.trim(), phone: cleanPhone, role: m.role, isActive: true, createdAt: new Date().toISOString() };
+        setData((d) => ({ ...d, staffMembers: [...(d.staffMembers ?? []), created] }));
+        showToast(`${m.name} added as ${m.role === 'ADMIN' ? 'Admin' : 'Agent'}.`);
+        return true;
+      },
+
+      removeStaffMember: async (id) => {
+        if (live) {
+          await call(() => api(`/workspace/staff/${id}`, { method: 'DELETE' }), 'Staff member removed.');
+          return;
+        }
+        setData((d) => ({ ...d, staffMembers: (d.staffMembers ?? []).filter((x) => x.id !== id) }));
+        showToast('Staff member removed.');
+      },
+
+      uploadKycDocument: async (doc) => {
+        if (live) {
+          const r = await call(() => api('/workspace/documents', { method: 'POST', json: doc }), `${doc.docType} uploaded for verification.`);
+          return !!r;
+        }
+        const item: KycDocItem = { id: uid('KD'), ...doc, status: 'PENDING', uploadedAt: new Date().toISOString() };
+        setData((d) => ({ ...d, kycDocuments: [item, ...(d.kycDocuments ?? [])] }));
+        showToast(`${doc.docType} uploaded.`);
+        return true;
+      },
+
+      requestBankChange: async (note) => {
+        if (live) {
+          await call(() => api('/workspace/bank-change-request', { method: 'POST', json: { note } }), 'Bank change request logged.');
+          return;
+        }
+        showToast('Opening WhatsApp support for settlement bank change.');
       },
 
       loadSample: (industry) => {

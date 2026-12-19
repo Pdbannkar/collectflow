@@ -145,6 +145,69 @@ export interface SentMessage {
   via: 'WhatsApp (your phone)' | 'WhatsApp API';
 }
 
+export const CREDIT_REPORT_COST = 49;
+
+export interface WalletTransaction {
+  id: string;
+  type: 'CREDIT' | 'DEBIT';
+  amount: number;
+  reason: string;
+  referenceId?: string;
+  createdAt: string;
+}
+
+export interface CreditReport {
+  id: string;
+  customerName?: string;
+  customerPhone: string;
+  consentStatus: 'PENDING_CONSENT' | 'COMPLETED' | 'EXPIRED';
+  score?: number | null;
+  reportSummary?: {
+    activeLoans?: number;
+    overdueAccounts?: number;
+    creditUtilizationPct?: number;
+    bureau?: string;
+    remarks?: string;
+  };
+  feeDeducted: number;
+  createdAt: string;
+}
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  phone: string;
+  role: 'ADMIN' | 'AGENT';
+  isActive: boolean;
+  createdAt?: string;
+}
+
+export interface KycDocItem {
+  id: string;
+  docType: 'PAN' | 'UDYAM' | 'GSTIN' | 'AADHAAR' | 'BANK_STATEMENT' | 'BUSINESS_REGISTRATION' | 'OTHER';
+  fileName: string;
+  fileUrl: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  uploadedAt: string;
+}
+
+export interface SettlementItem {
+  id: string;
+  grossAmount: number;
+  platformFee: number;
+  netAmount: number;
+  utrNumber: string;
+  status: 'SETTLED' | 'PROCESSING';
+  settledAt: string;
+}
+
+export interface BankAccountSummary {
+  holderName: string;
+  maskedAccount: string;
+  ifsc: string;
+  verified: boolean;
+}
+
 export interface Data {
   settings: Settings;
   customers: Customer[];
@@ -152,6 +215,13 @@ export interface Data {
   dues: Due[];
   oneTimes: OneTime[];
   messages?: SentMessage[];
+  walletBalance?: number;
+  walletTxns?: WalletTransaction[];
+  creditReports?: CreditReport[];
+  staffMembers?: StaffMember[];
+  kycDocuments?: KycDocItem[];
+  settlements?: SettlementItem[];
+  bankAccount?: BankAccountSummary;
 }
 
 // ─── Dates ──────────────────────────────────────────────────────────────
