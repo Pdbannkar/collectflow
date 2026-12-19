@@ -1,17 +1,16 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ChevronDown, Copy, Lock, MessageCircle, RefreshCw, Share2, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Copy, Lock, MessageCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   useStore, Frequency, PayMode, FREQ_LABEL, FREQ_UNIT, addPeriods, toISODate, dueLabel, shortDate,
 } from '@/lib/store';
-import { platformFee } from '@/lib/engine';
-import { formatCurrency, formatDate, formatPaise } from '@/lib/utils';
+import { formatCurrency, formatDate } from '@/lib/utils';
 import { validatePanFormat, verifyPan } from '@/lib/pan-verification';
 import { Sheet, Field, Pills, PrimaryButton, inputCls, DueBadge } from './ui';
 import { useKyc } from './business-kyc';
+import { CreateMandateWizard, CreditCheckModal } from './mandate-wizard';
 import { WalletSheet, SettlementCalendarSheet, HelpSheet } from './prd-sheets';
-import { CreditCheckModal } from './credit-check-modal';
 
 export function GlobalSheets() {
   const { sheet, closeSheet } = useStore();
@@ -19,7 +18,7 @@ export function GlobalSheets() {
   if (sheet.type === 'customer') return <CustomerSheet />;
   if (sheet.type === 'plan') return <PlanSheet key={sheet.customerId ?? 'new'} customerId={sheet.customerId} />;
   if (sheet.type === 'promise') return <PromiseSheet key={sheet.dueId} dueId={sheet.dueId} />;
-  if (sheet.type === 'mandate') return <MandateSheet />;
+  if (sheet.type === 'mandate') return <CreateMandateWizard initialPhone={sheet.phone ?? ''} initialName={sheet.name ?? ''} onClose={closeSheet} />;
   if (sheet.type === 'wallet') return <WalletSheet />;
   if (sheet.type === 'calendar') return <SettlementCalendarSheet />;
   if (sheet.type === 'help') return <HelpSheet />;
@@ -28,47 +27,34 @@ export function GlobalSheets() {
   return <CollectSheet key={`${sheet.customerId}-${sheet.dueId}`} customerId={sheet.customerId} dueId={sheet.dueId} />;
 }
 
-// ─── New mandate: details, then a check screen, then the link ───────────
-const MIN_AUTOPAY = 3;
-
+// ─── New mandate: one form, then the AutoPay link ───────────────────────
 function MandateSheet() {
-  const { customers, addCustomer, addPlan, closeSheet, cfg, live, settings } = useStore();
+  const { customers, addCustomer, addPlan, closeSheet, cfg, live } = useStore();
   const { kyc } = useKyc(live);
-  const [step, setStep] = useState<'form' | 'review'>('form');
   const [cname, setCname] = useState('');
   const [phone, setPhone] = useState('');
-  const [notes, setNotes] = useState('');
   const [what, setWhat] = useState(cfg.presets[0]);
   const [amount, setAmount] = useState('');
   const [freq, setFreq] = useState<Frequency>(cfg.defaultFrequency);
   const [openEnded, setOpenEnded] = useState(cfg.defaultOpenEnded);
   const [count, setCount] = useState(12);
   const [start, setStart] = useState(() => toISODate(new Date()));
-  const [lateFee, setLateFee] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const existing = phone.length === 10 ? customers.find((c) => c.phone.replace(/\D/g, '').slice(-10) === phone) : undefined;
-  const who = existing ? existing.name : cname.trim();
   const amt = Number(amount) || 0;
   const cap = kyc?.limits?.perMandate;
-  const tooSmall = amount !== '' && amt < MIN_AUTOPAY;
-  const overCap = cap != null && amt > cap;
-  const valid = who.length > 1 && phone.length === 10 && amt >= MIN_AUTOPAY && !overCap && what.trim().length > 0 && (openEnded || count > 0) && !!start;
-  const fee = platformFee(amt);
-  const total = openEnded ? null : amt * count;
-  const lf = settings.lateFee;
-  // The server refuses AutoPay until the bank account is verified, so say so here first.
-  const bankMissing = live && kyc != null && !kyc.bank?.verified;
+  const valid = (existing || cname.trim().length > 1) && phone.length === 10 && amt > 0 && what.trim().length > 0 && (openEnded || count > 0);
 
-  const create = async () => {
-    if (!valid || busy || bankMissing) return;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid || busy) return;
     setBusy(true);
     try {
       const c = existing ?? (await addCustomer({ name: cname.trim(), phone }));
       if (!c) return;
       const r = await addPlan({
         customerId: c.id, name: what.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay: true,
-        notes: notes.trim() || undefined, lateFee: lf.enabled ? lateFee : undefined,
         contact: { name: c.name, phone: c.phone },
       });
       if (r === 'done') closeSheet();
@@ -77,79 +63,15 @@ function MandateSheet() {
     }
   };
 
-  if (step === 'review') {
-    return (
-      <Sheet title="Check and create" subtitle="Nothing is sent until you create the link." onClose={closeSheet}>
-        <div className="space-y-4">
-          <ReviewCard title={cfg.customer}>
-            <ReviewRow k="Name" v={who} />
-            <ReviewRow k="Mobile" v={`+91 ${phone}`} />
-            {notes.trim() && <ReviewRow k="Note" v={notes.trim()} />}
-          </ReviewCard>
-
-          <ReviewCard title="AutoPay">
-            <ReviewRow k="For" v={what.trim()} />
-            <ReviewRow k="Amount each time" v={formatCurrency(amt)} />
-            <ReviewRow k="How often" v={FREQ_LABEL[freq]} />
-            <ReviewRow k="First payment" v={formatDate(start)} />
-            <ReviewRow k="Number of payments" v={openEnded ? 'Until you stop it' : String(count)} />
-            {lf.enabled && <ReviewRow k="Late fee" v={lateFee ? `${formatCurrency(lf.amount)} after ${lf.afterDays} days` : 'None'} />}
-          </ReviewCard>
-
-          <ReviewCard title="Money">
-            <ReviewRow k={`${cfg.customer} pays`} v={formatCurrency(amt)} />
-            <ReviewRow k="CollectFlow fee (1% + 18% GST)" v={`− ${formatPaise(fee)}`} />
-            <ReviewRow k="You receive" v={formatPaise(amt - fee)} strong />
-            <p className="text-[11px] text-slate-500 pt-1">
-              Per payment. The fee is taken only when a payment succeeds.
-              {total != null && ` Over ${count} payments: ${cfg.customer.toLowerCase()} pays ${formatCurrency(total)}, you receive ${formatPaise(total - platformFee(amt) * count)}.`}
-            </p>
-          </ReviewCard>
-
-          <ReviewCard title="Paid into">
-            {!live ? (
-              <p className="text-sm text-slate-600">Your verified bank account (demo).</p>
-            ) : kyc?.bank?.verified ? (
-              <>
-                <ReviewRow k="Account" v={`•••• ${kyc.bank.last4}`} />
-                <ReviewRow k="IFSC" v={kyc.bank.ifsc} />
-                {kyc.bank.nameAtBank && <ReviewRow k="Name at bank" v={kyc.bank.nameAtBank} />}
-              </>
-            ) : kyc ? (
-              <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                Verify your bank account first, so we know where to send the money.{' '}
-                <a href="/dashboard/settings" className="font-semibold underline">Open Settings</a>
-              </div>
-            ) : (
-              <div className="h-10 animate-pulse bg-slate-100 rounded-lg" />
-            )}
-          </ReviewCard>
-
-          <div className="flex gap-2 pt-1">
-            <button type="button" onClick={() => setStep('form')} className="px-5 py-3 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Back
-            </button>
-            <div className="flex-1">
-              <PrimaryButton type="button" onClick={create} disabled={!valid || busy || bankMissing}>
-                {busy ? 'Creating…' : 'Create link'}
-              </PrimaryButton>
-            </div>
-          </div>
-        </div>
-      </Sheet>
-    );
-  }
-
   return (
-    <Sheet title="New AutoPay mandate" subtitle="Who pays, how much and how often. Next you check it, then get a link and QR." onClose={closeSheet}>
-      <form onSubmit={(e) => (e.preventDefault(), valid && setStep('review'))} className="space-y-5">
+    <Sheet title="New AutoPay mandate" subtitle="Who pays, how much and how often. You get a link and QR to send them." onClose={closeSheet}>
+      <form onSubmit={save} className="space-y-5">
         <div className="grid sm:grid-cols-2 gap-3">
           <Field label="Mobile number">
             <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
               <span className="px-3 flex items-center bg-slate-50 text-slate-600 text-sm font-semibold border-r border-slate-200">+91</span>
               <input type="tel" inputMode="numeric" maxLength={10} autoFocus className="w-full px-3.5 py-3 text-sm focus:outline-none" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="98765 43210" />
             </div>
-            {phone.length > 0 && phone.length < 10 && <p className="text-[11px] text-rose-600 mt-1">Enter all 10 digits.</p>}
           </Field>
           <Field label={`${cfg.customer} name`}>
             <input className={`${inputCls} disabled:bg-slate-50`} value={existing ? existing.name : cname} disabled={!!existing} onChange={(e) => setCname(e.target.value)} placeholder="e.g. Rahul Sharma" />
@@ -171,82 +93,42 @@ function MandateSheet() {
         <Field label="Amount each time">
           <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
             <span className="px-3.5 flex items-center bg-slate-50 text-slate-600 font-bold border-r border-slate-200">₹</span>
-            <input type="number" inputMode="numeric" min={MIN_AUTOPAY} className="w-full px-3.5 py-3 text-lg font-bold focus:outline-none" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={cap ? String(cap) : '2000'} />
+            <input type="number" inputMode="numeric" min={1} className="w-full px-3.5 py-3 text-lg font-bold focus:outline-none" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={cap ? String(cap) : '2000'} />
           </div>
-          {tooSmall ? (
-            <p className="text-[11px] mt-1 text-rose-600 font-semibold">UPI AutoPay needs at least ₹{MIN_AUTOPAY} per payment.</p>
-          ) : cap != null ? (
-            <p className={`text-[11px] mt-1 ${overCap ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
+          {cap != null && (
+            <p className={`text-[11px] mt-1 ${amt > cap ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
               Until your business is approved: up to ₹{cap} per mandate, ₹{kyc?.limits?.total ?? 100} in total.
             </p>
-          ) : null}
+          )}
         </Field>
 
         <Field label="How often?">
-          <Pills value={freq} onChange={setFreq} options={(['DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY'] as Frequency[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} />
+          <Pills value={freq} onChange={setFreq} options={(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY'] as Frequency[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} />
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="First payment on">
-            <input type="date" className={inputCls} value={start} min={toISODate(new Date())} onChange={(e) => setStart(e.target.value)} />
+            <input type="date" className={inputCls} value={start} onChange={(e) => setStart(e.target.value)} />
           </Field>
           <Field label="How many times?">
             <select className={inputCls} value={openEnded ? 'OPEN' : String(count)} onChange={(e) => (e.target.value === 'OPEN' ? setOpenEnded(true) : (setOpenEnded(false), setCount(Number(e.target.value))))}>
               <option value="OPEN">Until I stop it</option>
-              {[1, 3, 6, 12, 24, 26, 30, 52, 100, 365].map((n) => (
+              {[1, 3, 6, 12, 24, 30, 52, 100, 365].map((n) => (
                 <option key={n} value={n}>{n} payment{n > 1 ? 's' : ''}</option>
               ))}
             </select>
           </Field>
         </div>
 
-        <Field label="Note (optional)">
-          <input className={inputCls} value={notes} maxLength={200} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Room 12, Batch B, invoice no." />
-        </Field>
-
-        {lf.enabled && (
-          <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer">
-            <input type="checkbox" className="mt-0.5 w-4 h-4 accent-brand-600" checked={lateFee} onChange={(e) => setLateFee(e.target.checked)} />
-            <span className="text-sm text-slate-700">
-              Charge my late fee if a payment is late
-              <span className="block text-[11px] text-slate-500">{formatCurrency(lf.amount)} after {lf.afterDays} days. Change it in Settings.</span>
-            </span>
-          </label>
-        )}
-
-        <div className="flex items-center gap-3 pt-1">
-          <div className="min-w-0">
-            <div className="text-[11px] text-slate-500">{total != null ? `${cfg.customer} pays in all` : 'Each payment'}</div>
-            <div className="text-lg font-bold text-slate-900 tabular-nums">{formatCurrency(total ?? amt)}</div>
-          </div>
-          <div className="flex-1">
-            <PrimaryButton type="submit" disabled={!valid}>Next</PrimaryButton>
-          </div>
-        </div>
+        <PrimaryButton type="submit" disabled={!valid || busy}>
+          {busy ? 'Creating…' : 'Create mandate and get link'}
+        </PrimaryButton>
       </form>
     </Sheet>
   );
 }
 
-function ReviewCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 p-4">
-      <div className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">{title}</div>
-      <div className="space-y-1.5">{children}</div>
-    </div>
-  );
-}
-
-function ReviewRow({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 text-sm">
-      <span className="text-slate-500">{k}</span>
-      <span className={`text-right tabular-nums ${strong ? 'font-bold text-brand-700' : 'font-semibold text-slate-900'}`}>{v}</span>
-    </div>
-  );
-}
-
-// ─── Link created: QR, share, WhatsApp, how money arrives ───────────────
+// ─── The AutoPay approval link: QR, copy, WhatsApp ──────────────────────
 function LinkSheet({ url, who, phone }: { url: string; who: string; phone?: string }) {
   const { closeSheet, settings } = useStore();
   const [qr, setQr] = useState('');
@@ -267,7 +149,6 @@ function LinkSheet({ url, who, phone }: { url: string; who: string; phone?: stri
   const message = `Hi ${who}, please set up AutoPay for your payments to ${business}. Open this link and approve it once in your UPI app (GPay, PhonePe, Paytm): ${url}`;
   const digits = (phone ?? '').replace(/\D/g, '').slice(-10);
   const wa = `https://wa.me/${digits.length === 10 ? `91${digits}` : ''}?text=${encodeURIComponent(message)}`;
-  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const copy = async () => {
     try {
@@ -278,18 +159,23 @@ function LinkSheet({ url, who, phone }: { url: string; who: string; phone?: stri
       /* the link is on screen to copy by hand */
     }
   };
-  const share = () => navigator.share({ title: 'AutoPay setup', text: message }).catch(() => undefined);
 
   return (
-    <Sheet title="Link created" subtitle={`Send it to ${who}. They open it, or scan the QR, and approve once in their UPI app.`} onClose={closeSheet}>
+    <Sheet title="AutoPay link ready" subtitle={`Send it to ${who}. They open it, or scan the QR, and approve once in their UPI app.`} onClose={closeSheet}>
       <div className="space-y-5">
-        <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 text-emerald-800 text-sm font-semibold">
-          <CheckCircle2 className="w-5 h-5" /> AutoPay link is ready{digits.length === 10 ? ` for +91 ${digits}` : ''}
-        </div>
-
         <div className="flex justify-center">
           <div className="p-3 rounded-2xl border border-slate-200 bg-white">
             {qr ? <img src={qr} alt="AutoPay approval QR code" width={220} height={220} /> : <div className="w-[220px] h-[220px] animate-pulse bg-slate-100 rounded-xl" />}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-xs font-semibold text-slate-600 mb-1">Approval link</div>
+          <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden">
+            <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="w-full px-3 py-2.5 text-xs font-mono text-slate-700 focus:outline-none" />
+            <button type="button" onClick={copy} className="px-3 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 bg-slate-50 border-l border-slate-200 hover:bg-slate-100">
+              <Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy'}
+            </button>
           </div>
         </div>
 
@@ -297,26 +183,9 @@ function LinkSheet({ url, who, phone }: { url: string; who: string; phone?: stri
           <MessageCircle className="w-4 h-4" /> Send on WhatsApp{digits.length === 10 ? ` to ${who}` : ''}
         </a>
 
-        <div className="flex items-stretch rounded-xl border border-slate-300 overflow-hidden">
-          <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="w-full px-3 py-2.5 text-xs font-mono text-slate-700 focus:outline-none" />
-          <button type="button" onClick={copy} className="px-3 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 bg-slate-50 border-l border-slate-200 hover:bg-slate-100">
-            <Copy className="w-4 h-4" /> {copied ? 'Copied' : 'Copy'}
-          </button>
-          {canShare && (
-            <button type="button" onClick={share} className="px-3 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 bg-slate-50 border-l border-slate-200 hover:bg-slate-100">
-              <Share2 className="w-4 h-4" /> Share
-            </button>
-          )}
-        </div>
-
-        <div className="rounded-2xl bg-slate-50 p-4">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">How you get paid</div>
-          <ol className="space-y-1.5 text-sm text-slate-700">
-            <li><b className="text-brand-700">1.</b> Send the link or show the QR to {who}.</li>
-            <li><b className="text-brand-700">2.</b> They approve AutoPay once in their UPI app.</li>
-            <li><b className="text-brand-700">3.</b> Each due date the amount is debited and paid to your bank, minus the 1.18% fee.</li>
-          </ol>
-        </div>
+        <p className="text-xs text-slate-500">
+          The link stays valid until they approve it. You can open it again from the {who === 'your customer' ? 'customer' : `${who}`} page under the plan.
+        </p>
 
         <button type="button" onClick={closeSheet} className="w-full py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">Done</button>
       </div>
@@ -560,7 +429,7 @@ function PlanSheet({ customerId }: { customerId?: string }) {
         </Field>
 
         <Field label="How often?">
-          <Pills value={freq} onChange={setFreq} options={(['DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY'] as Frequency[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} />
+          <Pills value={freq} onChange={setFreq} options={(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY'] as Frequency[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} />
         </Field>
 
         <Field label="For how long?">

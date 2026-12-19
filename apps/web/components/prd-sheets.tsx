@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowDownLeft, ArrowUpRight, CreditCard, HelpCircle, MessageCircle, Plus, Smartphone, Wallet,
+  ArrowDownLeft, ArrowUpRight, Calendar, HelpCircle, MessageCircle, Plus, ShieldCheck, Wallet, CreditCard, Smartphone,
 } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import { formatCurrency, cn } from '@/lib/utils';
@@ -29,11 +29,11 @@ export function WalletView() {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl bg-gradient-to-br from-brand-700 via-brand-600 to-brand-500 text-white p-5 flex items-center justify-between gap-4 shadow-md">
+      <div className="rounded-2xl bg-gradient-to-br from-[#6C3CE9] to-[#4C1D95] text-white p-5 flex items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-semibold text-white/80 uppercase tracking-wider">Available Wallet Balance</span>
+          <span className="text-xs font-semibold text-white/75 uppercase tracking-wider">Available Wallet Balance</span>
           <div className="text-3xl font-extrabold mt-1 tabular-nums">{formatCurrency(walletBalance ?? 0)}</div>
-          <p className="text-xs text-white/85 mt-1">Used for ₹49 customer credit checks (deducted only once the result is in).</p>
+          <p className="text-xs text-white/80 mt-1">Used for ₹49 customer credit checks (deducted only on result).</p>
         </div>
         <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center flex-shrink-0">
           <Wallet className="w-6 h-6" />
@@ -51,7 +51,7 @@ export function WalletView() {
                 onClick={() => setMode(m)}
                 className={cn(
                   'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border',
-                  mode === m ? 'bg-brand-50 border-brand-600 text-brand-700' : 'bg-white border-slate-200 text-slate-600',
+                  mode === m ? 'bg-brand-50 border-[#6C3CE9] text-[#6C3CE9]' : 'bg-white border-slate-200 text-slate-600',
                 )}
               >
                 {m === 'UPI' ? <Smartphone className="w-3.5 h-3.5" /> : <CreditCard className="w-3.5 h-3.5" />}
@@ -69,7 +69,7 @@ export function WalletView() {
               onClick={() => setAmount(String(v))}
               className={cn(
                 'px-3 py-1.5 rounded-full text-xs font-bold border tabular-nums',
-                Number(amount) === v ? 'bg-brand-600 border-brand-600 text-white' : 'bg-slate-50 border-slate-200 text-slate-700',
+                Number(amount) === v ? 'bg-[#6C3CE9] border-[#6C3CE9] text-white' : 'bg-slate-50 border-slate-200 text-slate-700',
               )}
             >
               + ₹{v.toLocaleString('en-IN')}
@@ -78,7 +78,7 @@ export function WalletView() {
         </div>
 
         <div className="flex gap-2">
-          <div className="flex-1 flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-brand-600">
+          <div className="flex-1 flex items-stretch rounded-xl border border-slate-300 overflow-hidden focus-within:border-[#6C3CE9]">
             <span className="px-3 flex items-center bg-slate-50 text-slate-600 font-bold border-r border-slate-200">₹</span>
             <input
               type="number"
@@ -91,7 +91,7 @@ export function WalletView() {
           <button
             type="submit"
             disabled={busy || Number(amount) <= 0}
-            className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            className="px-4 py-2.5 rounded-xl bg-[#6C3CE9] hover:bg-[#5b21b6] text-white text-sm font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Plus className="w-4 h-4" /> {busy ? 'Adding…' : 'Add Money'}
           </button>
@@ -100,8 +100,8 @@ export function WalletView() {
 
       <div className="space-y-2">
         <h4 className="text-sm font-bold text-slate-900">Transaction Ledger</h4>
-        {!walletTxns || walletTxns.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+        {(!walletTxns || walletTxns.length === 0) ? (
+          <div className="rounded-2xl border border-slate-200 bg-[#F8F9FB] p-6 text-center text-sm text-slate-500">
             No wallet transactions yet. Add credits to run customer credit checks.
           </div>
         ) : (
@@ -110,7 +110,7 @@ export function WalletView() {
               <li key={t.id} className="px-4 py-3 flex items-center gap-3">
                 <span className={cn(
                   'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0',
-                  t.type === 'CREDIT' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700',
+                  t.type === 'CREDIT' ? 'bg-[#E6F9F0] text-[#0F9D58]' : 'bg-[#FEE2E2] text-[#DC2626]',
                 )}>
                   {t.type === 'CREDIT' ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
                 </span>
@@ -121,7 +121,7 @@ export function WalletView() {
                     {t.referenceId ? ` · ${t.referenceId}` : ''}
                   </div>
                 </div>
-                <div className={cn('text-sm font-extrabold tabular-nums', t.type === 'CREDIT' ? 'text-emerald-700' : 'text-rose-700')}>
+                <div className={cn('text-sm font-extrabold tabular-nums', t.type === 'CREDIT' ? 'text-[#0F9D58]' : 'text-[#DC2626]')}>
                   {t.type === 'CREDIT' ? '+' : '−'}{formatCurrency(t.amount)}
                 </div>
               </li>
@@ -142,8 +142,13 @@ export function WalletSheet() {
   );
 }
 
+// ─── Settlement Calendar (T+1 payouts & Indian Bank Holidays) ─────────
 const PUBLIC_HOLIDAYS_MM_DD = new Set([
-  '01-26', '05-01', '08-15', '10-02', '12-25',
+  '01-26', // Republic Day
+  '05-01', // Labour Day / Maharashtra Day
+  '08-15', // Independence Day
+  '10-02', // Gandhi Jayanti
+  '12-25', // Christmas
 ]);
 
 export function SettlementCalendarView() {
@@ -221,9 +226,9 @@ export function SettlementCalendarView() {
                 className={cn(
                   'h-10 rounded-xl flex flex-col items-center justify-center text-xs font-bold tabular-nums border',
                   c.type === 'holiday'
-                    ? 'bg-rose-50 border-rose-200 text-rose-700'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700',
-                  c.isToday && 'ring-2 ring-brand-600',
+                    ? 'bg-[#FEE2E2]/60 border-rose-200 text-[#DC2626]'
+                    : 'bg-[#E6F9F0]/60 border-emerald-200 text-[#0F9D58]',
+                  c.isToday && 'ring-2 ring-[#6C3CE9]',
                 )}
               >
                 <span>{c.day}</span>
@@ -235,10 +240,10 @@ export function SettlementCalendarView() {
 
       <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-600">
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded bg-emerald-50 border border-emerald-300" /> Active Settlement Day (T+1 Payout)
+          <span className="w-3 h-3 rounded bg-[#E6F9F0] border border-emerald-300" /> Active Settlement Day (T+1 Payout)
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded bg-rose-50 border border-rose-300" /> Bank Holiday (Resumes next working day)
+          <span className="w-3 h-3 rounded bg-[#FEE2E2] border border-rose-300" /> Bank Holiday (Settlement resumes next working day)
         </span>
       </div>
     </div>
@@ -264,16 +269,20 @@ export function HelpSheet() {
           {[
             {
               q: 'When are AutoPay collections settled?',
-              a: 'Successful UPI AutoPay debits are settled T+1 working banking day directly to your verified settlement account after deducting 1% + 18% GST (1.18%).',
+              a: 'Successful UPI AutoPay and eNACH debits are settled T+1 working banking day directly to your verified settlement account after deducting 1% + 18% GST (1.18%).',
+            },
+            {
+              q: 'Why is eNACH disabled for Daily or Weekly plans?',
+              a: 'Under NPCI rules, eNACH supports Monthly and Quarterly mandates. Daily, Weekly, and Bi-Weekly schedules automatically use UPI AutoPay.',
             },
             {
               q: 'When is ₹49 deducted for a credit report?',
               a: 'Your wallet is only charged ₹49 once the customer approves consent via WhatsApp and the bureau score is returned.',
             },
           ].map((item) => (
-            <div key={item.q} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+            <div key={item.q} className="rounded-2xl border border-slate-200 bg-[#F8F9FB] p-4">
               <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-brand-600 flex-shrink-0" />
+                <HelpCircle className="w-4 h-4 text-[#6C3CE9] flex-shrink-0" />
                 {item.q}
               </div>
               <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{item.a}</p>
@@ -285,12 +294,12 @@ export function HelpSheet() {
           href={waUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold"
+          className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl bg-[#0F9D58] hover:bg-emerald-700 text-white text-sm font-bold"
         >
           <MessageCircle className="w-4 h-4" /> Chat on WhatsApp Support
         </a>
         <p className="text-center text-xs text-slate-500">
-          Or email us at <a href={`mailto:${COMPANY.email}`} className="text-brand-700 font-semibold underline">{COMPANY.email}</a>
+          Or email us at <a href={`mailto:${COMPANY.email}`} className="text-[#6C3CE9] font-semibold underline">{COMPANY.email}</a>
         </p>
       </div>
     </Sheet>

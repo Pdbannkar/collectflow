@@ -11,10 +11,89 @@ import type { Industry } from './industry';
 
 // ─── Types ──────────────────────────────────────────────────────────────
 export type Frequency = 'DAILY' | 'WEEKLY' | 'FORTNIGHTLY' | 'MONTHLY' | 'QUARTERLY';
+export type PaymentRail = 'UPI_AUTOPAY' | 'ENACH';
 export type PayMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque' | 'Payment Link';
 export type MandateStatus = 'PENDING' | 'ACTIVE' | 'PAUSED' | 'REVOKED';
 /** Demo-only: how this customer's bank account behaves when AutoPay hits it. */
 export type Behaviour = 'GOOD' | 'SALARY' | 'RISKY';
+
+export const CREDIT_REPORT_COST = 49;
+
+/** PRD Section 5: 1% base fee + 18% GST on fee (effective 1.18%). */
+export function calcFeeBreakdown(instalmentAmount: number, count: number) {
+  const grossTotal = Math.round(instalmentAmount * count * 100) / 100;
+  const baseFee = Math.round(grossTotal * 0.01 * 100) / 100;
+  const gst = Math.round(baseFee * 0.18 * 100) / 100;
+  const totalFeeIncGst = Math.round((baseFee + gst) * 100) / 100;
+  const netSettlement = Math.round((grossTotal - totalFeeIncGst) * 100) / 100;
+  return { grossTotal, baseFee, gst, totalFeeIncGst, netSettlement };
+}
+
+/** eNACH is ONLY available for Monthly and Quarterly frequencies. */
+export function isEnachAllowed(freq: Frequency) {
+  return freq === 'MONTHLY' || freq === 'QUARTERLY';
+}
+
+export interface WalletTransaction {
+  id: string;
+  type: 'CREDIT' | 'DEBIT';
+  amount: number;
+  reason: string;
+  referenceId?: string;
+  createdAt: string;
+}
+
+export interface CreditReport {
+  id: string;
+  customerName?: string;
+  customerPhone: string;
+  consentStatus: 'PENDING_CONSENT' | 'COMPLETED' | 'EXPIRED';
+  score?: number | null;
+  reportSummary?: {
+    activeLoans?: number;
+    overdueAccounts?: number;
+    creditUtilizationPct?: number;
+    bureau?: string;
+    remarks?: string;
+  };
+  feeDeducted: number;
+  createdAt: string;
+}
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  phone: string;
+  role: 'ADMIN' | 'AGENT';
+  isActive: boolean;
+  createdAt?: string;
+}
+
+export interface KycDocItem {
+  id: string;
+  docType: 'PAN' | 'UDYAM' | 'GSTIN' | 'AADHAAR' | 'BANK_STATEMENT' | 'BUSINESS_REGISTRATION' | 'OTHER';
+  fileName: string;
+  fileUrl: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  uploadedAt: string;
+}
+
+export interface SettlementItem {
+  id: string;
+  grossAmount: number;
+  platformFee: number;
+  netAmount: number;
+  utrNumber: string;
+  status: 'SETTLED' | 'PROCESSING';
+  settledAt: string;
+}
+
+export interface BankAccountSummary {
+  holderName: string;
+  maskedAccount: string;
+  ifsc: string;
+  verified: boolean;
+}
 
 export interface Customer {
   id: string;
@@ -31,6 +110,7 @@ export interface Mandate {
   status: MandateStatus;
   /** Irrevocable: the customer cannot pause or cancel it from their UPI app (lending only). */
   locked: boolean;
+  method?: PaymentRail;
   umrn: string;
   createdAt: string; // ISO
   activeSince?: string; // ISO, set when the customer approves
@@ -48,12 +128,11 @@ export interface Plan {
   count: number | null;
   startDate: string; // yyyy-mm-dd
   status: 'ACTIVE' | 'PAUSED';
-  mandate: Mandate | null;
-  /** Owner's note, e.g. room number or batch */
+  method?: PaymentRail;
   notes?: string;
-  /** true = this plan never charges a late fee */
-  noLateFee?: boolean;
-  createdAt?: string; // ISO
+  penalty?: boolean;
+  createdAt?: string;
+  mandate: Mandate | null;
   /** Token for the public "Track your autopay" page /s/{token} */
   statusToken?: string;
 }
@@ -66,10 +145,9 @@ export interface Attempt {
   reason?: string;
   /** true when someone pressed "Re-hit mandate" */
   manual?: boolean;
-  /** Bank reference (UTR) of a successful debit */
   ref?: string;
-  /** CollectFlow fee taken from this debit, incl. GST */
   fee?: number;
+  split?: string;
 }
 
 export interface Collection {
@@ -145,69 +223,6 @@ export interface SentMessage {
   via: 'WhatsApp (your phone)' | 'WhatsApp API';
 }
 
-export const CREDIT_REPORT_COST = 49;
-
-export interface WalletTransaction {
-  id: string;
-  type: 'CREDIT' | 'DEBIT';
-  amount: number;
-  reason: string;
-  referenceId?: string;
-  createdAt: string;
-}
-
-export interface CreditReport {
-  id: string;
-  customerName?: string;
-  customerPhone: string;
-  consentStatus: 'PENDING_CONSENT' | 'COMPLETED' | 'EXPIRED';
-  score?: number | null;
-  reportSummary?: {
-    activeLoans?: number;
-    overdueAccounts?: number;
-    creditUtilizationPct?: number;
-    bureau?: string;
-    remarks?: string;
-  };
-  feeDeducted: number;
-  createdAt: string;
-}
-
-export interface StaffMember {
-  id: string;
-  name: string;
-  phone: string;
-  role: 'ADMIN' | 'AGENT';
-  isActive: boolean;
-  createdAt?: string;
-}
-
-export interface KycDocItem {
-  id: string;
-  docType: 'PAN' | 'UDYAM' | 'GSTIN' | 'AADHAAR' | 'BANK_STATEMENT' | 'BUSINESS_REGISTRATION' | 'OTHER';
-  fileName: string;
-  fileUrl: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
-  uploadedAt: string;
-}
-
-export interface SettlementItem {
-  id: string;
-  grossAmount: number;
-  platformFee: number;
-  netAmount: number;
-  utrNumber: string;
-  status: 'SETTLED' | 'PROCESSING';
-  settledAt: string;
-}
-
-export interface BankAccountSummary {
-  holderName: string;
-  maskedAccount: string;
-  ifsc: string;
-  verified: boolean;
-}
-
 export interface Data {
   settings: Settings;
   customers: Customer[];
@@ -258,19 +273,12 @@ export function addPeriods(start: string, freq: Frequency, n: number): Date {
   return d;
 }
 
-/** CollectFlow's fee on one debit: 1% plus 18% GST on that 1% (1.18% in all). */
-export const FEE_RATE = 0.01;
-export const GST_RATE = 0.18;
-export function platformFee(amount: number): number {
-  return Math.round(amount * FEE_RATE * (1 + GST_RATE) * 100) / 100;
-}
-
 export const FREQ_LABEL: Record<Frequency, string> = {
   DAILY: 'Daily',
   WEEKLY: 'Weekly',
-  FORTNIGHTLY: 'Every 2 weeks',
+  FORTNIGHTLY: 'Bi-Weekly',
   MONTHLY: 'Monthly',
-  QUARTERLY: 'Every 3 months',
+  QUARTERLY: 'Quarterly',
 };
 
 export const FREQ_UNIT: Record<Frequency, string> = {
@@ -403,10 +411,6 @@ export function runAutopay(data: Data, now = new Date()): Data {
         amount: Math.max(0, d.amount - paidAmount(d)),
         reason: res.reason,
       };
-      if (res.ok) {
-        attempt.ref = `${at.getTime()}`.slice(-12);
-        attempt.fee = platformFee(attempt.amount);
-      }
       d = { ...d, attempts: [...d.attempts, attempt] };
       changed = true;
     }

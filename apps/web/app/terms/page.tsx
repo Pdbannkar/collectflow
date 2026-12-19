@@ -48,7 +48,7 @@ export default function TermsPage() {
         under Sections 4, 5, and 10A of the <strong>Information Technology Act, 2000</strong>.
       </p>
 
-      <h2>Merchant responsibilities</h2>
+      <h2>Merchant Responsibilities</h2>
       <ul>
         <li>Give true business details and keep your login secure.</li>
         <li>Collect only amounts your customers have agreed to, and get their consent before adding them and messaging them.</li>

@@ -12,20 +12,17 @@ import { addPeriodsYmd, istDate, istMidnight, Freq } from '../common/ist';
  * the database for signed-in businesses. Keep the two in step.
  */
 const FREQS = ['DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY'] as const;
-// UPI AutoPay does not accept debits below this.
+/** NPCI's lowest UPI AutoPay mandate amount. */
 const MIN_AUTOPAY = 3;
-
-// The bank's reference (UTR) for a debit, from whatever field PayU used.
-function bankRef(r: unknown): string | undefined {
-  const o = (r ?? {}) as Record<string, unknown>;
-  for (const k of ['bank_ref_num', 'bank_ref_no', 'bankReferenceNumber', 'utr']) {
-    const v = o[k];
-    if (typeof v === 'string' && v.trim() && v.trim().toUpperCase() !== 'NA') return v.trim();
-  }
-  return undefined;
-}
 const MODES = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Payment Link'] as const;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The bank's reference (UTR / RRN) from a PayU response, if it sent one. */
+const bankRef = (r: unknown): string | undefined => {
+  const o = (r ?? {}) as Record<string, any>;
+  const v = o.bank_ref_num ?? o.bank_ref_no ?? o.bankReferenceNumber ?? o.utr;
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : undefined;
+};
 const EVENTS = ['PRE_DEBIT_NOTICE', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'RETRY_SCHEDULED', 'PAYMENT_OVERDUE', 'MANDATE_ACTIVE', 'MANDATE_PAUSED', 'MANDATE_CANCELLED', 'STATUS_LINK'];
 
 const DEFAULT_SETTINGS = {
@@ -156,11 +153,12 @@ export class WorkspaceService {
           frequency: p.frequency,
           count: p.numberOfInstalments,
           startDate: istDate(p.startDate),
-          notes: p.notes ?? undefined,
-          noLateFee: p.lateFeeAmount != null && Number(p.lateFeeAmount) === 0 ? true : undefined,
-          createdAt: p.createdAt.toISOString(),
           status: p.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
           statusToken: p.statusLinks[0]?.token,
+          notes: p.notes ?? undefined,
+          penalty: !(p.lateFeeAmount != null && Number(p.lateFeeAmount) === 0),
+          method: p.paymentMethod === 'ENACH' ? 'ENACH' : 'UPI_AUTOPAY',
+          createdAt: p.createdAt.toISOString(),
           mandate: m && m.status !== 'CANCELLED'
             ? {
                 status: mandateStatus(m.status),
@@ -188,8 +186,9 @@ export class WorkspaceService {
           amount: Number(a.amount),
           reason: a.failureReason ?? undefined,
           manual: a.manual || undefined,
-          ref: a.status === 'SUCCESS' ? (bankRef(a.providerResponse) ?? a.providerPaymentId ?? undefined) : undefined,
+          ref: bankRef(a.providerResponse) ?? a.providerPaymentId ?? undefined,
           fee: a.platformFee != null ? Number(a.platformFee) : undefined,
+          split: a.splitStatus ?? undefined,
         })),
         collections: s.collections.map((c) => this.collectionOut(c)),
         lateFeeWaived: s.lateFeeWaived || (s.plan.lateFeeAmount != null && Number(s.plan.lateFeeAmount) === 0) || undefined,
@@ -251,8 +250,14 @@ export class WorkspaceService {
     if (count != null && (!Number.isFinite(count) || count < 1 || count > 1000)) throw new BadRequestException('Enter the number of payments (1 to 1000).');
     const start = String(b?.startDate ?? '');
     if (!YMD.test(start)) throw new BadRequestException('Enter a start date.');
-    if (b?.autopay && amount < MIN_AUTOPAY) throw new BadRequestException(`UPI AutoPay needs at least ₹${MIN_AUTOPAY} per payment.`);
-    const notes = str(b?.notes, 200) ?? null;
+    const method = b?.method === 'ENACH' ? 'ENACH' : 'UPI_AUTOPAY';
+    if (method === 'ENACH' && frequency !== 'MONTHLY' && frequency !== 'QUARTERLY') {
+      throw new BadRequestException('eNACH is only available for monthly and quarterly frequency.');
+    }
+    if (b?.autopay && method === 'UPI_AUTOPAY' && amount < MIN_AUTOPAY) throw new BadRequestException(`Minimum amount for UPI AutoPay is ₹${MIN_AUTOPAY}.`);
+    const notes = str(b?.notes, 200);
+    // penalty: false → this plan never adds the late fee; otherwise the business's late-fee setting applies.
+    const noPenalty = b?.penalty === false;
     // Check AutoPay limits before saving anything, so a refused plan isn't left half-made.
     if (b?.autopay) await this.payu.assertMandateAllowed(id, amount);
 
@@ -262,18 +267,18 @@ export class WorkspaceService {
         endDate: count ? istMidnight(addPeriodsYmd(start, frequency, count - 1)) : null,
         numberOfInstalments: count, instalmentAmount: amount,
         totalAmount: count ? amount * count : amount, outstandingAmount: count ? amount * count : amount,
-        paymentMethod: b?.autopay ? 'UPI_AUTOPAY' : 'MANUAL', requiresMandate: !!b?.autopay, status: 'ACTIVE',
-        notes, lateFeeAmount: b?.lateFee === false ? 0 : null,
+        paymentMethod: b?.autopay ? method : 'MANUAL', requiresMandate: !!b?.autopay, status: 'ACTIVE',
+        notes, ...(noPenalty ? { lateFeeAmount: 0 } : {}),
       },
     });
     await this.payu.buildSchedules(plan.id);
-    await this.notify.ensureStatusLink(plan.id);
+    const link = await this.notify.ensureStatusLink(plan.id);
     let approvalUrl: string | undefined;
     if (b?.autopay) {
       approvalUrl = (await this.payu.requestMandate(plan.id, id, !!b?.locked)).url;
       await this.notify.notifyPlan('MANDATE_REQUESTED', plan.id).catch(() => undefined);
     }
-    return { id: plan.id, approvalUrl };
+    return { id: plan.id, approvalUrl, statusToken: link?.token };
   }
 
   private async plan(businessId: string | undefined, planId: string) {

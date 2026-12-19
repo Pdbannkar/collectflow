@@ -2,8 +2,8 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
-  Data, Customer, Plan, Due, OneTime, Settings, PayMode, Frequency, Scorecard, Alert, DueStatus, Behaviour,
-  WalletTransaction, CreditReport, StaffMember, KycDocItem, CREDIT_REPORT_COST,
+  Data, Customer, Plan, Due, OneTime, Settings, PayMode, Frequency, PaymentRail, Scorecard, Alert, DueStatus, Behaviour,
+  WalletTransaction, CreditReport, StaffMember, KycDocItem, SettlementItem, BankAccountSummary, CREDIT_REPORT_COST, isEnachAllowed,
   buildDues, runAutopay, dueStatus, outstanding, scorecard, alerts as buildAlerts, toISODate, startOfToday,
   addPeriods, daysBetween, simulateDebit, nextAttemptAt, paidAmount, MAX_ATTEMPTS, canDebit, isNonPeak,
 } from './engine';
@@ -19,7 +19,7 @@ export type { Industry } from './industry';
 
 // ─── Ledger rows (what the Payments page lists) ─────────────────────────
 export type PayStatus = 'SUCCESS' | 'PENDING' | 'FAILED';
-export type PayMethod = 'UPI AutoPay' | PayMode;
+export type PayMethod = 'UPI AutoPay' | 'eNACH' | PayMode;
 
 export interface Payment {
   id: string;
@@ -29,12 +29,11 @@ export interface Payment {
   amount: number;
   method: PayMethod;
   status: PayStatus;
-  date: string; // ISO
+  date: string; // ISO collected date
+  dueDate?: string; // yyyy-mm-dd scheduled date
   reason?: string;
   ref?: string;
   by?: string;
-  /** AutoPay only: CollectFlow fee taken, incl. GST */
-  fee?: number;
 }
 
 export type Sheet =
@@ -42,8 +41,8 @@ export type Sheet =
   | { type: 'plan'; customerId?: string }
   | { type: 'collect'; customerId?: string; dueId?: string }
   | { type: 'promise'; dueId: string }
-  /** One form: customer + amount + how often → AutoPay link */
-  | { type: 'mandate' }
+  /** 3-Step Create Mandate Link Wizard */
+  | { type: 'mandate'; phone?: string; name?: string }
   /** The AutoPay approval link, with a QR code and a WhatsApp button */
   | { type: 'link'; url: string; who: string; phone?: string }
   | { type: 'wallet' }
@@ -127,7 +126,7 @@ export function seed(industry: Industry, now = new Date()): Data {
   });
 
   let data: Data = {
-    settings: { ...DEFAULT_SETTINGS, industry, businessName: sample.business },
+    settings: { ...DEFAULT_SETTINGS, industry, businessName: sample.business, businessPhone: '9820011223' },
     customers,
     plans,
     dues: plans.flatMap((p) => buildDues(p, [], now)),
@@ -136,7 +135,7 @@ export function seed(industry: Industry, now = new Date()): Data {
     walletTxns: [],
     creditReports: [],
     staffMembers: [
-      { id: 'S1', name: 'Owner', phone: '9820011223', role: 'ADMIN', isActive: true, createdAt: today.toISOString() },
+      { id: 'S1', name: 'Rajesh Kumar (Owner)', phone: '9820011223', role: 'ADMIN', isActive: true, createdAt: today.toISOString() },
       { id: 'S2', name: 'Priya Nair', phone: '9820044556', role: 'AGENT', isActive: true, createdAt: today.toISOString() },
     ],
     kycDocuments: [
@@ -160,9 +159,23 @@ export function seed(industry: Industry, now = new Date()): Data {
         status: 'SETTLED',
         settledAt: new Date(today.getTime() - 2 * 86_400_000).toISOString(),
       },
+      {
+        id: 'STL02',
+        grossAmount: 24000,
+        platformFee: 283.2,
+        netAmount: 23716.8,
+        utrNumber: 'HDFCR52026120900447110',
+        status: 'SETTLED',
+        settledAt: new Date(today.getTime() - 7 * 86_400_000).toISOString(),
+      },
     ],
   };
   data = runAutopay(data, now);
+  // Ensure successful AutoPay attempts carry realistic UTR numbers for display
+  data.dues = data.dues.map((d) => ({
+    ...d,
+    attempts: d.attempts.map((a, idx) => (a.ok && !a.ref ? { ...a, ref: `UTR${d.seq}0${idx}${Math.abs(d.id.charCodeAt(1) * 7919) % 900000 + 100000}` } : a)),
+  }));
 
   // History: anything older than 20 days that AutoPay did not clear was collected by hand.
   const h = (s: string) => {
@@ -238,12 +251,15 @@ interface StoreValue extends Data {
   /** 'link' when the AutoPay link sheet was opened (keep it on screen), 'done' when finished, false on error. */
   addPlan: (p: {
     customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string; autopay: boolean;
-    notes?: string;
-    /** false = never charge a late fee on this plan */
-    lateFee?: boolean;
+    method?: PaymentRail; notes?: string; penalty?: boolean;
     /** Name and mobile for the link sheet, when the customer was only just added (the list may not have it yet). */
     contact?: { name: string; phone: string };
   }) => Promise<'done' | 'link' | false>;
+  /** Creates a mandate link directly (used by the 3-step Create Mandate Link wizard) and returns its link details without closing the wizard. */
+  createMandateLink: (p: {
+    customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string;
+    method: PaymentRail; notes?: string; penalty?: boolean;
+  }) => Promise<{ id: string; approvalUrl: string; statusToken?: string } | null>;
   /** Live: a fresh (or the pending) PayU AutoPay approval link for the plan */
   requestMandate: (planId: string) => Promise<string | null>;
   /** Live: business cancels AutoPay at PayU */
@@ -280,7 +296,7 @@ interface StoreValue extends Data {
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
-export const STORAGE_KEY = 'collectflow_demo_v3';
+export const STORAGE_KEY = 'collectflow_demo_v4';
 
 /** Data saved before status links existed gets a token for every plan. */
 export function migrate(d: Data): Data {
@@ -390,17 +406,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     // Ledger
     const payments: Payment[] = [
-      ...data.dues.flatMap((d) => [
-        ...d.attempts.map<Payment>((a) => ({
-          id: a.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: a.amount,
-          method: 'UPI AutoPay', status: a.ok ? 'SUCCESS' : 'FAILED', date: a.at, reason: a.reason, ref: a.ref, fee: a.fee,
-        })),
-        ...d.collections.map<Payment>((c) => ({
-          id: c.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: c.amount,
-          method: c.mode, status: 'SUCCESS', date: c.recordedAt.slice(0, 10) === c.date ? c.recordedAt : new Date(c.date + 'T12:00:00').toISOString(),
-          ref: c.ref, by: c.by,
-        })),
-      ]),
+      ...data.dues.flatMap((d) => {
+        const plan = planById(d.planId);
+        const railMethod: PayMethod = plan?.method === 'ENACH' ? 'eNACH' : 'UPI AutoPay';
+        return [
+          ...d.attempts.map<Payment>((a) => ({
+            id: a.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: a.amount,
+            method: railMethod, status: a.ok ? 'SUCCESS' : 'FAILED', date: a.at, dueDate: d.dueDate, reason: a.reason, ref: a.ref,
+          })),
+          ...d.collections.map<Payment>((c) => ({
+            id: c.id, customerId: d.customerId, planId: d.planId, dueId: d.id, amount: c.amount,
+            method: c.mode, status: 'SUCCESS', date: c.recordedAt.slice(0, 10) === c.date ? c.recordedAt : new Date(c.date + 'T12:00:00').toISOString(),
+            dueDate: d.dueDate, ref: c.ref, by: c.by,
+          })),
+        ];
+      }),
       ...data.oneTimes.map<Payment>((o) => ({
         id: o.id, customerId: o.customerId, amount: o.amount, method: o.mode, status: 'SUCCESS',
         date: o.recordedAt.slice(0, 10) === o.date ? o.recordedAt : new Date(o.date + 'T12:00:00').toISOString(), ref: o.ref, by: o.by,
@@ -460,10 +480,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await call(() => api(`/workspace/plans/${planId}/mandate`, { method: 'DELETE' }), 'AutoPay cancelled. Collect future payments manually.');
       },
 
-      addPlan: async ({ autopay, contact, lateFee, ...p }) => {
+      addPlan: async ({ autopay, contact, ...p }) => {
         if (live) {
           const r = await call(
-            () => api<{ id: string; approvalUrl?: string }>('/workspace/plans', { method: 'POST', json: { ...p, autopay, lateFee, locked: cfg.lockedMandate } }),
+            () => api<{ id: string; approvalUrl?: string }>('/workspace/plans', { method: 'POST', json: { ...p, autopay, locked: cfg.lockedMandate } }),
             autopay ? undefined : `Plan created for ${name(p.customerId)}.`,
           );
           if (!r) return false;
@@ -475,25 +495,53 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         const created: Plan = {
           ...p,
-          notes: p.notes?.trim() || undefined,
-          noLateFee: lateFee === false || undefined,
-          createdAt: new Date().toISOString(),
           id: uid('P'),
           status: 'ACTIVE',
+          createdAt: new Date().toISOString(),
           statusToken: newStatusToken(),
           mandate: autopay
-            ? { status: 'PENDING', locked: cfg.lockedMandate, umrn: `PAYU${Date.now().toString().slice(-8)}`, createdAt: new Date().toISOString() }
+            ? { status: 'PENDING', locked: cfg.lockedMandate, method: p.method ?? 'UPI_AUTOPAY', umrn: `PAYU${Date.now().toString().slice(-8)}`, createdAt: new Date().toISOString() }
             : null,
         };
-        const fresh = buildDues(created, [], new Date()).map((x) => (created.noLateFee ? { ...x, lateFeeWaived: true } : x));
-        setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...fresh] }));
-        if (autopay) {
-          // Demo: show the same success screen with a sample link.
-          showLink(`${window.location.origin}/demo-autopay/${created.id}`, p.customerId, contact);
-          return 'link';
-        }
-        showToast(`Plan created for ${name(p.customerId)}.`);
+        setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...buildDues(created, [], new Date())] }));
+        showToast(autopay ? `Plan created. Mandate approval link sent to ${name(p.customerId)} on WhatsApp.` : `Plan created for ${name(p.customerId)}.`);
         return 'done';
+      },
+
+      createMandateLink: async (p) => {
+        if (p.method === 'ENACH' && !isEnachAllowed(p.frequency)) {
+          showToast('eNACH is only available for Monthly and Quarterly frequencies.');
+          return null;
+        }
+        if (live) {
+          const r = await call(
+            () => api<{ id: string; approvalUrl?: string; statusToken?: string }>('/workspace/plans', {
+              method: 'POST',
+              json: { ...p, autopay: true, locked: cfg.lockedMandate },
+            }),
+          );
+          if (!r) return null;
+          const fallbackUrl = typeof window !== 'undefined' ? `${window.location.origin}/s/${r.statusToken || r.id}` : `/s/${r.id}`;
+          return { id: r.id, approvalUrl: r.approvalUrl || fallbackUrl, statusToken: r.statusToken };
+        }
+        const token = newStatusToken();
+        const created: Plan = {
+          ...p,
+          id: uid('P'),
+          status: 'ACTIVE',
+          createdAt: new Date().toISOString(),
+          statusToken: token,
+          mandate: {
+            status: 'PENDING',
+            locked: cfg.lockedMandate,
+            method: p.method,
+            umrn: `${p.method === 'ENACH' ? 'ENACH' : 'PAYU'}${Date.now().toString().slice(-8)}`,
+            createdAt: new Date().toISOString(),
+          },
+        };
+        setData((d) => ({ ...d, plans: [created, ...d.plans], dues: [...d.dues, ...buildDues(created, [], new Date())] }));
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://collectflow.in';
+        return { id: created.id, approvalUrl: `${origin}/s/${token}`, statusToken: token };
       },
 
       togglePlan: (id) => {
@@ -729,8 +777,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           showToast(`Insufficient wallet balance to unlock result (₹${CREDIT_REPORT_COST} needed).`);
           return null;
         }
+        // Deterministic realistic score from phone digits
         const seedNum = cur.customerPhone.split('').reduce((a, ch) => a + Number(ch) * 17, 0);
-        const score = 620 + (seedNum % 220);
+        const score = 620 + (seedNum % 220); // 620 - 839
         const completed: CreditReport = {
           ...cur,
           consentStatus: 'COMPLETED',
