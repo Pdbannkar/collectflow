@@ -2,12 +2,13 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { CalendarClock, Lock, Pause, Play, Plus, Zap } from 'lucide-react';
-import { useStore, FREQ_LABEL, Plan, dueLabel } from '@/lib/store';
+import { CalendarClock, Lock, Pause, Play, Plus, Search, Zap } from 'lucide-react';
+import { useStore, FREQ_LABEL, Plan, dueLabel, shortDate } from '@/lib/store';
 import { formatCurrency } from '@/lib/utils';
-import { Card, EmptyState, PageHeader, Pills } from '@/components/ui';
+import { Avatar, Card, DueBadge, EmptyState, PageHeader, Pills } from '@/components/ui';
 
-type Filter = 'ACTIVE' | 'PAUSED' | 'DONE';
+type Filter = 'ACTIVE' | 'WAITING' | 'PAUSED' | 'DONE';
+type DueFilter = 'OPEN' | 'OVERDUE' | 'BOUNCED' | 'PAID';
 
 const MANDATE_LABEL = {
   ACTIVE: { text: 'AutoPay on', cls: 'text-emerald-700' },
@@ -19,6 +20,15 @@ const MANDATE_LABEL = {
 export default function PlansPage() {
   const { plans, dues, customerById, openSheet, togglePlan, showToast, statusOf, cfg, now } = useStore();
   const [filter, setFilter] = useState<Filter>('ACTIVE');
+  const [view, setView] = useState<'plans' | 'dues'>('plans');
+  const [dueFilter, setDueFilter] = useState<DueFilter>('OPEN');
+  const [q, setQ] = useState('');
+  const term = q.trim().toLowerCase();
+  const matches = (customerId: string, extra = '') => {
+    if (!term) return true;
+    const c = customerById(customerId);
+    return `${c?.name ?? ''} ${c?.phone ?? ''} ${extra}`.toLowerCase().includes(term);
+  };
 
   const info = (p: Plan) => {
     const own = dues.filter((d) => d.planId === p.id).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
@@ -27,8 +37,18 @@ export default function PlansPage() {
     const done = p.count !== null && paid >= p.count;
     return { paid, next, done };
   };
-  const bucket = (p: Plan): Filter => (info(p).done ? 'DONE' : p.status);
-  const shown = plans.filter((p) => bucket(p) === filter);
+  const bucket = (p: Plan): Filter => (info(p).done ? 'DONE' : p.status === 'PAUSED' ? 'PAUSED' : p.mandate?.status === 'PENDING' ? 'WAITING' : 'ACTIVE');
+  const shown = plans.filter((p) => bucket(p) === filter && matches(p.customerId, `${p.name} ${p.notes ?? ''}`));
+  const planName = (id: string) => plans.find((p) => p.id === id)?.name ?? '';
+  const dueRows = dues
+    .filter((d) => {
+      const st = statusOf(d);
+      if (dueFilter === 'OPEN' ? st === 'PAID' : dueFilter === 'OVERDUE' ? st !== 'OVERDUE' && st !== 'DUE' : st !== dueFilter) return false;
+      return matches(d.customerId, planName(d.planId));
+    })
+    .sort((a, b) => (dueFilter === 'PAID' ? b.dueDate.localeCompare(a.dueDate) : a.dueDate.localeCompare(b.dueDate)))
+    .slice(0, 200);
+  const dueCount = (f: DueFilter) => dues.filter((d) => { const st = statusOf(d); return f === 'OPEN' ? st !== 'PAID' : f === 'OVERDUE' ? st === 'OVERDUE' || st === 'DUE' : st === f; }).length;
   const count = (f: Filter) => plans.filter((p) => bucket(p) === f).length;
 
   return (
@@ -43,11 +63,67 @@ export default function PlansPage() {
         }
       />
 
+      <div className="inline-flex p-1 rounded-xl bg-slate-100">
+        {([['plans', 'Plans'], ['dues', 'Instalments']] as const).map(([v, label]) => (
+          <button key={v} onClick={() => setView(v)} className={`px-4 py-2 rounded-lg text-sm font-semibold ${view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-xl px-3.5 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-100">
+        <Search className="w-5 h-5 text-slate-400" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, mobile or plan" className="w-full py-3 text-base focus:outline-none bg-transparent" />
+      </div>
+
+      {view === 'dues' ? (
+        <>
+          <Pills
+            value={dueFilter}
+            onChange={setDueFilter}
+            options={[
+              { value: 'OPEN', label: `Not paid yet (${dueCount('OPEN')})` },
+              { value: 'OVERDUE', label: `Due / overdue (${dueCount('OVERDUE')})` },
+              { value: 'BOUNCED', label: `Retrying (${dueCount('BOUNCED')})` },
+              { value: 'PAID', label: `Paid (${dueCount('PAID')})` },
+            ]}
+          />
+          <Card className="overflow-hidden">
+            {dueRows.length === 0 ? (
+              <EmptyState icon={<CalendarClock className="w-6 h-6" />} title="Nothing here" text="No instalments in this list." />
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {dueRows.map((d) => {
+                  const c = customerById(d.customerId);
+                  const st = statusOf(d);
+                  return (
+                    <li key={d.id}>
+                      <Link href={`/dashboard/customers/${d.customerId}`} className="flex items-center gap-3 px-4 sm:px-5 py-3.5 hover:bg-slate-50">
+                        <Avatar name={c?.name ?? '?'} />
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 truncate">{c?.name ?? 'Unknown'}</div>
+                          <div className="text-xs text-slate-500 truncate">{planName(d.planId)} · #{d.seq} · {shortDate(d.dueDate)}</div>
+                        </div>
+                        <div className="text-right space-y-1">
+                          <div className="text-sm font-bold text-slate-900 tabular-nums">{formatCurrency(d.amount)}</div>
+                          <DueBadge status={st} label={dueLabel(d, st, now)} />
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        </>
+      ) : (
+      <>
       <Pills
         value={filter}
         onChange={setFilter}
         options={[
           { value: 'ACTIVE', label: `Running (${count('ACTIVE')})` },
+          { value: 'WAITING', label: `Waiting for approval (${count('WAITING')})` },
           { value: 'PAUSED', label: `Paused (${count('PAUSED')})` },
           { value: 'DONE', label: `Completed (${count('DONE')})` },
         ]}
@@ -145,6 +221,8 @@ export default function PlansPage() {
             );
           })}
         </div>
+      )}
+      </>
       )}
     </div>
   );

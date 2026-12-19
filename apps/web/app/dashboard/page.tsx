@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, CalendarClock, Check, IndianRupee, UserPlus, CalendarPlus, Zap, Wallet, RotateCw, Clock3, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CalendarClock, Check, IndianRupee, UserPlus, CalendarPlus, Zap, Wallet, RotateCw, Clock3, Sparkles, Link2 } from 'lucide-react';
 import { useStore, daysBetween, startOfToday, shortDate, dueLabel, paidAmount, toISODate } from '@/lib/store';
 import { formatCurrency } from '@/lib/utils';
 import { Avatar, Card, StatusBadge, DueBadge, IconChip, StatCard } from '@/components/ui';
@@ -69,6 +69,11 @@ export default function HomePage() {
   const autoPct = stats.month ? Math.round((stats.monthAuto / stats.month) * 100) : 0;
   const monthName = now.toLocaleDateString('en-IN', { month: 'long' });
 
+  const recentMandates = plans
+    .filter((p) => p.mandate)
+    .sort((a, b) => (b.createdAt ?? b.mandate!.createdAt).localeCompare(a.createdAt ?? a.mandate!.createdAt))
+    .slice(0, 4);
+
   return (
     <div className="space-y-6">
       {/* Hero */}
@@ -101,9 +106,9 @@ export default function HomePage() {
           </div>
           <div className="grid grid-cols-3 lg:grid-cols-1 gap-2 lg:w-56">
             {[
+              { label: 'New mandate', icon: Link2, onClick: () => openSheet({ type: 'mandate' }) },
               { label: 'Record payment', icon: IndianRupee, onClick: () => openSheet({ type: 'collect' }) },
               { label: `Add ${cfg.customer.toLowerCase()}`, icon: UserPlus, onClick: () => openSheet({ type: 'customer' }) },
-              { label: 'New plan', icon: CalendarPlus, onClick: () => openSheet({ type: 'plan' }) },
             ].map(({ label, icon: Icon, onClick }) => (
               <button
                 key={label}
@@ -241,6 +246,41 @@ export default function HomePage() {
           )}
         </Card>
       </div>
+
+      {/* Recent mandates */}
+      {recentMandates.length > 0 && (
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between px-5 pt-5 pb-3">
+            <h3 className="text-base font-bold text-slate-900">Recent mandates</h3>
+            <Link href="/dashboard/plans" className="text-sm font-semibold text-brand-700 inline-flex items-center gap-1">
+              View all <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {recentMandates.map((p) => {
+              const c = customerById(p.customerId);
+              const m = p.mandate!;
+              const tone = m.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : m.status === 'PENDING' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600';
+              const text = m.status === 'ACTIVE' ? 'Active' : m.status === 'PENDING' ? 'Waiting' : m.status === 'PAUSED' ? 'Paused' : 'Cancelled';
+              return (
+                <li key={p.id}>
+                  <Link href={`/dashboard/customers/${p.customerId}`} className="flex items-center gap-3 px-5 py-3.5 hover:bg-slate-50">
+                    <Avatar name={c?.name ?? '?'} />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 truncate">{c?.name ?? 'Unknown'}</div>
+                      <div className="text-xs text-slate-500 truncate">{shortDate((p.createdAt ?? m.createdAt).slice(0, 10))} · {c?.phone}</div>
+                    </div>
+                    <div className="text-right space-y-1">
+                      <div className="text-sm font-bold text-slate-900 tabular-nums">{formatCurrency(p.amount)}</div>
+                      <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${tone}`}>{text}</span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
 
       {/* Recent */}
       <Card className="overflow-hidden">
