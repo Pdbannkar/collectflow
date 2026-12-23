@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { validatePanFormat, toDdMmYyyy } from '@/lib/pan-verification';
 import { api, publicApi, saveSession, currentUser, homeFor } from '@/lib/auth';
-import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
+import { ChannelButtons, OtpChannel, ResendCode, WaRequest, WhatsAppSignIn, useOtpCode } from '@/components/otp-channel';
 import { Logo } from '@/components/brand';
 
 /**
@@ -60,9 +60,8 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
-  const [devOtp, setDevOtp] = useState('');
-  const [otpChannel, setOtpChannel] = useState<OtpChannel>('sms');
-  const [otpChannels, setOtpChannels] = useState<OtpChannel[]>([]);
+  const { channel: otpChannel, sending, sentAt, devOtp, send, startWhatsApp } = useOtpCode('register');
+  const [wa, setWa] = useState<WaRequest | null>(null);
   const [phoneVerified, setPhoneVerified] = useState(false);
 
   // 2 · PAN (checked at step 4)
@@ -104,30 +103,35 @@ export default function RegisterPage() {
   const fail = (e: any, fallback: string) => setError(e?.message || fallback);
 
   // ── Step 1 ──
-  const sendOtp = async (via?: OtpChannel) => {
-    setLoading(true);
+  const sendOtp = async (via: OtpChannel) => {
+    if (!/^[6-9]\d{9}$/.test(phone)) return setError('Please enter a valid 10-digit mobile number.');
+    setError('');
     try {
-      const d = await publicApi<OtpSent>('/auth/otp/send', { phone, purpose: 'register', ...(via ? { channel: via } : {}) });
-      setDevOtp(d?.otp ?? '');
-      setOtpChannel(d?.channel ?? 'sms');
-      setOtpChannels(d?.channels ?? []);
+      const w = via === 'whatsapp' ? await startWhatsApp(phone) : null;
+      setWa(w);
+      if (w) return;
+      await send(phone, via);
       setOtpSent(true);
       setOtp('');
     } catch (e) {
+      setOtpSent(false); // no code works any more, so choose again
       fail(e, 'Could not send the code. Please try again.');
-    } finally {
-      setLoading(false);
     }
+  };
+
+  const phoneConfirmed = (d: any) => {
+    saveSession(d);
+    setWa(null);
+    if (d.user?.businessId) return router.push(homeFor(d.user));
+    setPhoneVerified(true);
+    setStep(2);
   };
 
   const verifyPhone = async () => {
     setLoading(true);
     try {
       const d = await publicApi('/auth/otp/verify', { phone, otp, purpose: 'register' });
-      saveSession(d);
-      if (d.user?.businessId) return router.push(homeFor(d.user));
-      setPhoneVerified(true);
-      setStep(2);
+      phoneConfirmed(d);
     } catch (e) {
       fail(e, 'Wrong code. Please try again.');
     } finally {
@@ -138,7 +142,7 @@ export default function RegisterPage() {
   const submit1 = () => {
     if (!/^[6-9]\d{9}$/.test(phone)) return setError('Please enter a valid 10-digit mobile number.');
     if (phoneVerified) return setStep(2);
-    if (!otpSent) return void sendOtp();
+    if (!otpSent) return setError('Choose SMS or WhatsApp to get your code.');
     if (otp.length !== 6) return setError('Please enter the 6-digit code we sent you.');
     void verifyPhone();
   };
@@ -284,24 +288,24 @@ export default function RegisterPage() {
               <form onSubmit={onSubmit} className="space-y-6">
                 {step === 1 && (
                   <>
-                    <Head n={1} title="Your mobile number" text="You will sign in with this number. We send a code to confirm it." />
+                    <Head n={1} title="Your mobile number" text="You will sign in with this number. We confirm it by SMS or WhatsApp." />
                     <div>
                       <label className={label}>Mobile number *</label>
                       <div className="flex items-center rounded-xl border border-slate-300 focus-within:border-brand-600 bg-white overflow-hidden">
                         <span className="px-3.5 py-3 bg-slate-50 border-r border-slate-200 text-sm font-bold text-slate-600">+91</span>
                         <input
-                          type="tel" inputMode="numeric" maxLength={10} value={phone} disabled={otpSent || phoneVerified} autoFocus
+                          type="tel" inputMode="numeric" maxLength={10} value={phone} disabled={otpSent || phoneVerified || !!wa} autoFocus
                           onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                           placeholder="98765 43210" className="w-full px-3.5 py-3 text-sm focus:outline-none disabled:bg-slate-50 disabled:text-slate-500"
                         />
                         {phoneVerified && <span className="pr-3.5 text-emerald-600 text-xs font-bold inline-flex items-center gap-1"><CheckCircle2 className="w-4 h-4" /> Verified</span>}
                       </div>
                     </div>
-                    {otpSent && !phoneVerified && (
+                    {otpSent && !phoneVerified && !wa && (
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <label htmlFor="reg-otp" className={label + ' mb-0'}>6-digit code sent {otpChannel === 'whatsapp' ? 'on WhatsApp' : 'by SMS'} *</label>
-                          <button type="button" onClick={() => { setOtpSent(false); setOtp(''); setDevOtp(''); }} className="text-xs font-semibold text-brand-600 hover:underline">Change number</button>
+                          <button type="button" onClick={() => { setOtpSent(false); setOtp(''); setError(''); }} className="text-xs font-semibold text-brand-600 hover:underline">Change number</button>
                         </div>
                         <input
                           id="reg-otp" inputMode="numeric" autoComplete="one-time-code" value={otp} autoFocus
@@ -309,11 +313,14 @@ export default function RegisterPage() {
                           className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-center text-xl tracking-[0.5em] font-mono font-bold focus:border-brand-600 focus:outline-none"
                         />
                         {devOtp && <p className="text-xs text-amber-800 mt-1.5">Local development only: your code is <strong className="font-mono">{devOtp}</strong></p>}
-                        <button type="button" onClick={() => void sendOtp()} disabled={loading} className="text-xs font-semibold text-brand-600 hover:underline mt-1.5">Resend code</button>
-                        <div className="text-xs"><OtherChannel current={otpChannel} channels={otpChannels} loading={loading} onPick={(c) => void sendOtp(c)} /></div>
+                        <div className="mt-3"><ResendCode channel={otpChannel} sentAt={sentAt} disabled={loading || !!sending} onPick={(c) => void sendOtp(c)} /></div>
                       </div>
                     )}
-                    <Next loading={loading}>{phoneVerified ? 'Continue' : otpSent ? 'Verify & continue' : 'Send code'}</Next>
+                    {wa && !phoneVerified
+                      ? <WhatsAppSignIn key={wa.request} wa={wa} phone={phone} onDone={phoneConfirmed} onSms={() => void sendOtp('sms')} onBack={() => { setWa(null); setOtpSent(false); }} />
+                      : phoneVerified || otpSent
+                      ? <Next loading={loading || !!sending}>{phoneVerified ? 'Continue' : 'Verify & continue'}</Next>
+                      : <ChannelButtons sending={sending} disabled={phone.length !== 10} onPick={(c) => void sendOtp(c)} />}
                   </>
                 )}
 

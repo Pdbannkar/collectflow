@@ -10,6 +10,7 @@ import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { TenantGuard } from '../common/guards/tenant.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AuthService } from '../auth/auth.service';
 import { NotificationsService } from './notifications.service';
 
 const isAdmin = (u: any) => u?.role === 'SUPER_ADMIN' || u?.role === 'ADMIN';
@@ -56,13 +57,13 @@ export class NotificationsController {
   }
 }
 
-/** WhatsApp Cloud API webhook (delivery and read receipts) and the daily-notice trigger. No user login. */
+/** WhatsApp Cloud API webhook (delivery and read receipts, sign-in messages) and the daily-notice trigger. No user login. */
 @ApiTags('notifications')
 @SkipThrottle()
 @Controller('notifications')
 export class NotificationsHooksController {
   private readonly logger = new Logger('WhatsAppWebhook');
-  constructor(private readonly svc: NotificationsService, private cfg: ConfigService) {}
+  constructor(private readonly svc: NotificationsService, private cfg: ConfigService, private readonly auth: AuthService) {}
 
   /**
    * Meta calls this once when you save the webhook URL in the app dashboard.
@@ -94,6 +95,11 @@ export class NotificationsHooksController {
 
     for (const entry of body?.entry ?? []) {
       for (const change of entry?.changes ?? []) {
+        const ours = String(change?.value?.metadata?.phone_number_id ?? '') === this.cfg.get<string>('WHATSAPP_PHONE_NUMBER_ID')?.trim();
+        for (const msg of ours ? change?.value?.messages ?? [] : []) {
+          if (msg?.type !== 'text') continue;
+          await this.auth.whatsAppMessage(String(msg.from ?? ''), String(msg.text?.body ?? '')).catch((e) => this.logger.error(e?.message));
+        }
         for (const st of change?.value?.statuses ?? []) {
           const at = st.timestamp ? new Date(Number(st.timestamp) * 1000) : new Date();
           const err = st.errors?.[0] ? `${st.errors[0].code} ${st.errors[0].title ?? ''} ${st.errors[0].error_data?.details ?? ''}` : undefined;

@@ -3,6 +3,18 @@
 Create these in **WhatsApp Manager → Message templates** (or your BSP's panel) before turning on WhatsApp.
 They are generated from `apps/api/src/notifications/whatsapp/templates.ts`; if you change one there, change it here and re-submit.
 
+## Sign in without any code: `WHATSAPP_LOGIN_NUMBER`
+
+No template and no OTP company. The login page shows a ready-typed message; the person sends it from their own
+WhatsApp to our number, and Meta's webhook tells us who sent it. We send nothing back: Meta allows login codes on
+WhatsApp only through an approved Authentication template, so never reply with a code.
+
+1. Publish the Meta app. Meta sends real messages to the webhook only for a published app.
+2. WhatsApp > Configuration: the webhook is `https://YOUR-API/api/v1/notifications/whatsapp/webhook`, with the **messages** field subscribed.
+3. Set `WHATSAPP_LOGIN_NUMBER` on the API (country code and number, digits only, e.g. `91XXXXXXXXXX`) and deploy.
+
+Remove `WHATSAPP_LOGIN_NUMBER` to go back to codes.
+
 ## Login code: `cf_login_otp` (Authentication)
 
 Create this one first: it lets people log in without SMS / DLT.
@@ -133,6 +145,30 @@ Please pay from the status page below, or contact {{6}} to pay another way.
 ```
 
 Sample values: {{1}} = `Ravi Kumar`, {{2}} = `2,000`, {{3}} = `Monthly EMI`, {{4}} = `14 Oct 2026`, {{5}} = `INV-1042`, {{6}} = `Shree Finance`
+
+## `cf_mandate_request`
+
+Sent for: **MANDATE_REQUESTED** (a new mandate, so the customer gets the approval link)
+
+This one has a **different button**: text `Approve AutoPay`, dynamic URL `https://YOUR-DOMAIN/m/{{1}}`
+(sample: `https://YOUR-DOMAIN/m/AbCdEfGhIjKlMnOpQrStUv`). Its {{1}} is the mandate's approval token.
+The website forwards `/m/...` to the approval page (`next.config.js`). Meta's form refuses the word "mandate" in this address.
+
+Body:
+
+```text
+Hello {{1}},
+
+{{2}} has asked you to set up UPI AutoPay for your plan.
+
+Plan: {{3}}
+Amount: Rs. {{4}}, {{5}}
+First debit: {{6}}
+
+Tap the button below to check the details and approve it in your UPI app. If you do not recognise this request, please ignore this message.
+```
+
+Sample values: {{1}} = `Ravi Kumar`, {{2}} = `Shree Finance`, {{3}} = `Monthly EMI`, {{4}} = `2,000`, {{5}} = `every month`, {{6}} = `14 Oct 2026`
 
 ## `cf_mandate_active`
 

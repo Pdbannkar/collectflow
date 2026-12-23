@@ -3,9 +3,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ShieldCheck, ArrowRight, Sparkles, RefreshCw, AlertCircle, ArrowLeft, KeyRound, MessageCircle } from 'lucide-react';
+import { ShieldCheck, Sparkles, RefreshCw, AlertCircle, ArrowLeft, KeyRound, MessageCircle } from 'lucide-react';
 import { publicApi, saveSession, homeFor, startDemo, currentUser } from '@/lib/auth';
-import { OtpChannel, OtpSent, OtherChannel } from '@/components/otp-channel';
+import { ChannelButtons, OtpChannel, ResendCode, WaRequest, WhatsAppSignIn, useOtpCode } from '@/components/otp-channel';
 import { Logo } from '@/components/brand';
 
 export default function LoginPage() {
@@ -15,10 +15,8 @@ export default function LoginPage() {
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [devOtp, setDevOtp] = useState('');
-  const [resendTimer, setResendTimer] = useState(30);
-  const [channel, setChannel] = useState<OtpChannel>('sms');
-  const [channels, setChannels] = useState<OtpChannel[]>([]);
+  const { channel, sending, sentAt, devOtp, send, startWhatsApp } = useOtpCode('login');
+  const [wa, setWa] = useState<WaRequest | null>(null);
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -27,35 +25,25 @@ export default function LoginPage() {
     currentUser().then((u) => u && router.replace(homeFor(u)));
   }, [router]);
 
-  useEffect(() => {
-    if (step !== 'otp' || resendTimer <= 0) return;
-    const t = setInterval(() => setResendTimer((s) => s - 1), 1000);
-    return () => clearInterval(t);
-  }, [step, resendTimer]);
-
   const cleanPhone = phone.replace(/\D/g, '');
 
-  const sendOtp = async (e?: React.FormEvent, via?: OtpChannel) => {
-    e?.preventDefault();
+  const sendOtp = async (via: OtpChannel) => {
     if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
       setErrorMessage('Please enter a valid 10-digit Indian mobile number.');
       return;
     }
-    setLoading(true);
     setErrorMessage('');
     try {
-      const data = await publicApi<OtpSent>('/auth/otp/send', { phone: cleanPhone, purpose: 'login', ...(via ? { channel: via } : {}) });
-      setDevOtp(data?.otp ?? ''); // only present when the API runs locally in development
-      setChannel(data?.channel ?? 'sms');
-      setChannels(data?.channels ?? []);
+      const w = via === 'whatsapp' ? await startWhatsApp(cleanPhone) : null;
+      setWa(w);
+      if (w) return;
+      await send(cleanPhone, via);
       setOtpDigits(['', '', '', '', '', '']);
       setStep('otp');
-      setResendTimer(30);
       setTimeout(() => otpInputRefs.current[0]?.focus(), 100);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Could not send the OTP. Please try again.');
-    } finally {
-      setLoading(false);
+      setStep('phone'); // no code works any more, so choose again
+      setErrorMessage(err.message || 'Could not send the code. Please try again.');
     }
   };
 
@@ -78,6 +66,11 @@ export default function LoginPage() {
     if (e.key === 'Backspace' && !otpDigits[index] && index > 0) otpInputRefs.current[index - 1]?.focus();
   };
 
+  const signedIn = (data: any) => {
+    saveSession(data);
+    router.push(homeFor(data.user));
+  };
+
   const verifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const otp = otpDigits.join('');
@@ -89,8 +82,7 @@ export default function LoginPage() {
     setErrorMessage('');
     try {
       const data = await publicApi('/auth/otp/verify', { phone: cleanPhone, otp, purpose: 'login' });
-      saveSession(data);
-      router.push(homeFor(data.user));
+      signedIn(data);
     } catch (err: any) {
       setErrorMessage(err.message || 'Verification failed. Please try again.');
     } finally {
@@ -123,8 +115,10 @@ export default function LoginPage() {
             </div>
           )}
 
-          {step === 'phone' ? (
-            <form onSubmit={sendOtp} className="space-y-5">
+          {wa ? (
+            <WhatsAppSignIn key={wa.request} wa={wa} phone={cleanPhone} onDone={signedIn} onSms={() => void sendOtp('sms')} onBack={() => { setWa(null); setStep('phone'); }} />
+          ) : step === 'phone' ? (
+            <form onSubmit={(e) => { e.preventDefault(); setErrorMessage('Choose SMS or WhatsApp to get your code.'); }} className="space-y-5">
               <div>
                 <label htmlFor="phone" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                   Mobile number
@@ -148,16 +142,9 @@ export default function LoginPage() {
                     autoFocus
                   />
                 </div>
-                <p className="text-xs text-slate-500 mt-1.5">We&apos;ll send a 6-digit code on WhatsApp (or by SMS).</p>
               </div>
 
-              <button
-                type="submit"
-                disabled={loading || cleanPhone.length !== 10}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-700 to-brand-600 hover:from-brand-800 hover:to-brand-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-brand-600/25 transition-all"
-              >
-                {loading ? <><RefreshCw className="w-4 h-4 animate-spin" /> Sending OTP…</> : <>Get OTP <ArrowRight className="w-4 h-4" /></>}
-              </button>
+              <ChannelButtons sending={sending} disabled={cleanPhone.length !== 10} onPick={sendOtp} />
             </form>
           ) : (
             <form onSubmit={verifyOtp} className="space-y-5">
@@ -174,7 +161,7 @@ export default function LoginPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => { setStep('phone'); setErrorMessage(''); setDevOtp(''); }}
+                  onClick={() => { setStep('phone'); setErrorMessage(''); }}
                   className="text-xs font-semibold text-brand-600 hover:underline flex items-center gap-1"
                 >
                   <ArrowLeft className="w-3 h-3" /> Change number
@@ -206,22 +193,13 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={loading || otpDigits.join('').length !== 6}
+                disabled={loading || !!sending || otpDigits.join('').length !== 6}
                 className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-brand-700 to-brand-600 hover:from-brand-800 hover:to-brand-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-brand-600/25 transition-all"
               >
                 {loading ? <><RefreshCw className="w-4 h-4 animate-spin" /> Verifying…</> : <><KeyRound className="w-4 h-4" /> Verify &amp; sign in</>}
               </button>
 
-              <div className="text-center text-xs text-slate-500 pt-1">
-                {resendTimer <= 0 ? (
-                  <button type="button" onClick={() => sendOtp()} disabled={loading} className="font-bold text-brand-600 hover:underline">
-                    Resend OTP
-                  </button>
-                ) : (
-                  <span>Resend code in <strong className="font-mono text-slate-700">{resendTimer}s</strong></span>
-                )}
-                <OtherChannel current={channel} channels={channels} loading={loading} onPick={(c) => sendOtp(undefined, c)} />
-              </div>
+              <ResendCode channel={channel} sentAt={sentAt} disabled={loading || !!sending} onPick={sendOtp} />
             </form>
           )}
 
