@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ShieldCheck, Sparkles, RefreshCw, AlertCircle, ArrowLeft, KeyRound, MessageCircle } from 'lucide-react';
 import { publicApi, saveSession, homeFor, startDemo, currentUser } from '@/lib/auth';
-import { ChannelButtons, OtpChannel, ResendCode, WaRequest, WhatsAppSignIn, useOtpCode } from '@/components/otp-channel';
+import { ChannelButtons, OtpChannel, ResendCode, useOtpCode } from '@/components/otp-channel';
 import { Logo } from '@/components/brand';
 
 export default function LoginPage() {
@@ -15,8 +15,7 @@ export default function LoginPage() {
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const { channel, sending, sentAt, devOtp, send, startWhatsApp } = useOtpCode('login');
-  const [wa, setWa] = useState<WaRequest | null>(null);
+  const { channel, sending, sentAt, devOtp, send } = useOtpCode('login');
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -34,9 +33,6 @@ export default function LoginPage() {
     }
     setErrorMessage('');
     try {
-      const w = via === 'whatsapp' ? await startWhatsApp(cleanPhone) : null;
-      setWa(w);
-      if (w) return;
       await send(cleanPhone, via);
       setOtpDigits(['', '', '', '', '', '']);
       setStep('otp');
@@ -66,11 +62,6 @@ export default function LoginPage() {
     if (e.key === 'Backspace' && !otpDigits[index] && index > 0) otpInputRefs.current[index - 1]?.focus();
   };
 
-  const signedIn = (data: any) => {
-    saveSession(data);
-    router.push(homeFor(data.user));
-  };
-
   const verifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const otp = otpDigits.join('');
@@ -82,7 +73,8 @@ export default function LoginPage() {
     setErrorMessage('');
     try {
       const data = await publicApi('/auth/otp/verify', { phone: cleanPhone, otp, purpose: 'login' });
-      signedIn(data);
+      saveSession(data);
+      router.push(homeFor(data.user));
     } catch (err: any) {
       setErrorMessage(err.message || 'Verification failed. Please try again.');
     } finally {
@@ -115,9 +107,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          {wa ? (
-            <WhatsAppSignIn key={wa.request} wa={wa} phone={cleanPhone} onDone={signedIn} onSms={() => void sendOtp('sms')} onBack={() => { setWa(null); setStep('phone'); }} />
-          ) : step === 'phone' ? (
+          {step === 'phone' ? (
             <form onSubmit={(e) => { e.preventDefault(); setErrorMessage('Choose SMS or WhatsApp to get your code.'); }} className="space-y-5">
               <div>
                 <label htmlFor="phone" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">

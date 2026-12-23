@@ -3,18 +3,6 @@
 Create these in **WhatsApp Manager → Message templates** (or your BSP's panel) before turning on WhatsApp.
 They are generated from `apps/api/src/notifications/whatsapp/templates.ts`; if you change one there, change it here and re-submit.
 
-## Sign in without any code: `WHATSAPP_LOGIN_NUMBER`
-
-No template and no OTP company. The login page shows a ready-typed message; the person sends it from their own
-WhatsApp to our number, and Meta's webhook tells us who sent it. We send nothing back: Meta allows login codes on
-WhatsApp only through an approved Authentication template, so never reply with a code.
-
-1. Publish the Meta app. Meta sends real messages to the webhook only for a published app.
-2. WhatsApp > Configuration: the webhook is `https://YOUR-API/api/v1/notifications/whatsapp/webhook`, with the **messages** field subscribed.
-3. Set `WHATSAPP_LOGIN_NUMBER` on the API (country code and number, digits only, e.g. `91XXXXXXXXXX`) and deploy.
-
-Remove `WHATSAPP_LOGIN_NUMBER` to go back to codes.
-
 ## Login code: `cf_login_otp` (Authentication)
 
 Create this one first: it lets people log in without SMS / DLT.

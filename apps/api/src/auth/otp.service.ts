@@ -71,15 +71,6 @@ export class OtpService {
     return v === 'apitxt' && !!this.cfg.get<string>('APITXT_AUTH_KEY')?.trim();
   }
 
-  /**
-   * WHATSAPP_LOGIN_NUMBER (country code + number, digits only): our own WhatsApp number. When set, people sign in
-   * by sending a ready-typed message to it, so no code is sent and no OTP company is involved.
-   */
-  get waLoginNumber(): string | null {
-    const n = (this.cfg.get<string>('WHATSAPP_LOGIN_NUMBER') || '').replace(/\D/g, '');
-    return n.length >= 11 && n.length <= 15 ? n : null;
-  }
-
   private get waReady() {
     return this.waViaApitxt || !!this.whatsapp;
   }
