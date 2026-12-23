@@ -1,5 +1,5 @@
 ﻿import {
-  Body, Controller, ForbiddenException, Get, Headers, HttpCode, Logger, Param, Post, Query, RawBodyRequest, Req, Res,
+  Body, Controller, ForbiddenException, Get, Headers, HttpCode, Logger, OnApplicationBootstrap, Param, Post, Query, RawBodyRequest, Req, Res,
   ServiceUnavailableException, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -11,6 +11,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { TenantGuard } from '../common/guards/tenant.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from './notifications.service';
+import { linkWhatsAppAccount } from './whatsapp/whatsapp.provider';
 
 const isAdmin = (u: any) => u?.role === 'SUPER_ADMIN' || u?.role === 'ADMIN';
 
@@ -60,9 +61,13 @@ export class NotificationsController {
 @ApiTags('notifications')
 @SkipThrottle()
 @Controller('notifications')
-export class NotificationsHooksController {
+export class NotificationsHooksController implements OnApplicationBootstrap {
   private readonly logger = new Logger('WhatsAppWebhook');
   constructor(private readonly svc: NotificationsService, private cfg: ConfigService) {}
+
+  onApplicationBootstrap() {
+    void linkWhatsAppAccount(this.cfg); // in the background: never delays or stops the server
+  }
 
   /**
    * Meta calls this once when you save the webhook URL in the app dashboard.
@@ -90,7 +95,10 @@ export class NotificationsHooksController {
     const secret = this.cfg.get<string>('WHATSAPP_APP_SECRET');
     if (!secret) throw new ServiceUnavailableException('Webhook not configured');
     const expected = 'sha256=' + createHmac('sha256', secret).update(req.rawBody ?? Buffer.alloc(0)).digest('hex');
-    if (!signature || !safeEqual(signature, expected)) throw new UnauthorizedException('Bad signature');
+    if (!signature || !safeEqual(signature, expected)) {
+      if (signature) this.logger.warn('Delivery report refused: signature does not match. Check WHATSAPP_APP_SECRET.');
+      throw new UnauthorizedException('Bad signature');
+    }
 
     for (const entry of body?.entry ?? []) {
       for (const change of entry?.changes ?? []) {

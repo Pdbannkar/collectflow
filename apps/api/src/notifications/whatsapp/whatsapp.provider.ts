@@ -63,6 +63,30 @@ class ConsoleProvider implements WhatsAppProvider {
   }
 }
 
+/**
+ * Links the WhatsApp Business Account to the Meta app that owns WHATSAPP_TOKEN. Without this link Meta sends no
+ * delivery or read receipts, even when the app's webhook is set up. Safe to repeat. Off until WHATSAPP_WABA_ID is set.
+ */
+export async function linkWhatsAppAccount(cfg: ConfigService): Promise<void> {
+  const logger = new Logger('WhatsApp');
+  const token = cfg.get<string>('WHATSAPP_TOKEN')?.trim();
+  const waba = cfg.get<string>('WHATSAPP_WABA_ID')?.trim();
+  if (!token || !waba) return;
+  if (!/^\d{5,25}$/.test(waba)) return logger.error('WHATSAPP_WABA_ID must be digits only.');
+  const url = `https://graph.facebook.com/${cfg.get<string>('WHATSAPP_API_VERSION')?.trim() || 'v21.0'}/${waba}/subscribed_apps`;
+  const opts = { headers: { Authorization: `Bearer ${token}` }, timeout: 10_000 };
+  try {
+    const names = async () =>
+      ((await axios.get(url, opts)).data?.data ?? []).map((a: any) => a?.whatsapp_business_api_data?.name ?? 'unknown').join(', ') || 'none';
+    const before = await names();
+    await axios.post(url, {}, opts);
+    logger.log(`Delivery reports: apps linked before: ${before}; now: ${await names()}`);
+  } catch (e: any) {
+    const err = e?.response?.data?.error;
+    logger.error(`Could not link the WhatsApp account for delivery reports: ${err ? `${err.code} ${err.message}` : e?.message}`);
+  }
+}
+
 export function createWhatsAppProvider(cfg: ConfigService): WhatsAppProvider | null {
   const p = (cfg.get<string>('WHATSAPP_PROVIDER') || '').trim().replace(/^['"]|['"]$/g, '').toLowerCase();
   const production = cfg.get('NODE_ENV') === 'production';
