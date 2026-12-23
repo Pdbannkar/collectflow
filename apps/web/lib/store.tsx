@@ -268,7 +268,8 @@ interface StoreValue extends Data {
   approveMandate: (planId: string) => void;
   setMandateStatus: (planId: string, status: 'PAUSED' | 'REVOKED' | 'ACTIVE') => void;
   rehit: (dueId: string) => void;
-  collect: (p: { customerId: string; dueId?: string; amount: number; date: string; mode: PayMode; ref?: string; by?: string; note?: string }) => void;
+  /** False when the server did not save it. */
+  collect: (p: { customerId: string; dueId?: string; amount: number; date: string; mode: PayMode; ref?: string; by?: string; note?: string }) => Promise<boolean>;
   setPromise: (dueId: string, date: string, note?: string) => void;
   clearPromise: (dueId: string) => void;
   waiveLateFee: (dueId: string) => void;
@@ -606,7 +607,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         showToast(res.ok ? `₹${due.amount.toLocaleString('en-IN')} collected from ${name(due.customerId)} by AutoPay${peakNote}.` : `Bounced again: ${res.reason}. ${MAX_ATTEMPTS - due.attempts.length - 1} tries left.`);
       },
 
-      collect: ({ customerId, dueId, amount, date, mode, ref, by, note }) => {
+      collect: async ({ customerId, dueId, amount, date, mode, ref, by, note }) => {
         if (live) {
           // Same allocation as the demo: the chosen due first, then later unpaid dues of that plan.
           const allocations: { dueId: string; amount: number }[] = [];
@@ -625,11 +626,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               allocations.push({ dueId: x.id, amount: pay });
             }
           }
-          void call(
-            () => api('/workspace/collections', { method: 'POST', json: { customerId, amount, date, mode, ref, by, note, allocations } }),
+          const saved = await call(
+            async () => {
+              await api('/workspace/collections', { method: 'POST', json: { customerId, amount, date, mode, ref, by, note, allocations } });
+              return true;
+            },
             `₹${amount.toLocaleString('en-IN')} received from ${name(customerId)} (${mode}).`,
           );
-          return;
+          return !!saved;
         }
         const recordedAt = new Date().toISOString();
         setData((d) => {
@@ -657,6 +661,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return { ...d, dues: d.dues.map((x) => updates.get(x.id) ?? x), oneTimes };
         });
         showToast(`₹${amount.toLocaleString('en-IN')} received from ${name(customerId)} (${mode}). Receipt sent.`);
+        return true;
       },
 
       setPromise: (dueId, date, note) => {

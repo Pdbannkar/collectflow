@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, Copy, Lock, MessageCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   useStore, Frequency, PayMode, FREQ_LABEL, FREQ_UNIT, addPeriods, toISODate, dueLabel, shortDate,
@@ -11,6 +11,24 @@ import { Sheet, Field, Pills, PrimaryButton, inputCls, DueBadge } from './ui';
 import { useKyc } from './business-kyc';
 import { CreateMandateWizard, CreditCheckModal } from './mandate-wizard';
 import { WalletSheet, SettlementCalendarSheet, HelpSheet } from './prd-sheets';
+
+/** Runs one save at a time: a second tap while the first is still saving does nothing. */
+function useSaving() {
+  const running = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
+    setSaving(true);
+    try {
+      await fn();
+    } finally {
+      running.current = false;
+      setSaving(false);
+    }
+  };
+  return { saving, run };
+}
 
 export function GlobalSheets() {
   const { sheet, closeSheet } = useStore();
@@ -240,6 +258,8 @@ function CustomerSheet() {
     }
   };
 
+  const { saving, run } = useSaving();
+
   const resetPan = () => {
     setPanState('idle');
     setPanProof(undefined);
@@ -248,17 +268,19 @@ function CustomerSheet() {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    const c = await addCustomer({
-      name: name.trim(),
-      phone,
-      refId: refId.trim() || undefined,
-      email: email.trim() || undefined,
-      pan: pan.trim().toUpperCase() || undefined,
-      // The server marks the PAN verified only if this proof checks out.
-      panVerified: panState === 'ok',
-      panProof: panState === 'ok' ? panProof : undefined,
+    await run(async () => {
+      const c = await addCustomer({
+        name: name.trim(),
+        phone,
+        refId: refId.trim() || undefined,
+        email: email.trim() || undefined,
+        pan: pan.trim().toUpperCase() || undefined,
+        // The server marks the PAN verified only if this proof checks out.
+        panVerified: panState === 'ok',
+        panProof: panState === 'ok' ? panProof : undefined,
+      });
+      if (c) setSaved({ id: c.id, name: c.name });
     });
-    if (c) setSaved({ id: c.id, name: c.name });
   };
 
   if (saved) {
@@ -357,7 +379,7 @@ function CustomerSheet() {
           </div>
         )}
 
-        <PrimaryButton type="submit" disabled={!valid}>Save {cfg.customer.toLowerCase()}</PrimaryButton>
+        <PrimaryButton type="submit" disabled={!valid || saving}>{saving ? 'Saving…' : `Save ${cfg.customer.toLowerCase()}`}</PrimaryButton>
       </form>
     </Sheet>
   );
@@ -374,6 +396,7 @@ function PlanSheet({ customerId }: { customerId?: string }) {
   const [count, setCount] = useState(12);
   const [start, setStart] = useState(() => toISODate(new Date()));
   const [autopay, setAutopay] = useState(true);
+  const { saving, run } = useSaving();
 
   const amt = Number(amount) || 0;
   const valid = !!cust && amt > 0 && (openEnded || count > 0) && name.trim().length > 0;
@@ -382,8 +405,10 @@ function PlanSheet({ customerId }: { customerId?: string }) {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    // 'link' means the AutoPay link sheet is now showing: leave it open.
-    if ((await addPlan({ customerId: cust, name: name.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay })) === 'done') closeSheet();
+    await run(async () => {
+      // 'link' means the AutoPay link sheet is now showing: leave it open.
+      if ((await addPlan({ customerId: cust, name: name.trim(), amount: amt, frequency: freq, count: openEnded ? null : count, startDate: start, autopay })) === 'done') closeSheet();
+    });
   };
 
   if (customers.length === 0) {
@@ -488,7 +513,7 @@ function PlanSheet({ customerId }: { customerId?: string }) {
           </div>
         )}
 
-        <PrimaryButton type="submit" disabled={!valid}>{autopay ? 'Create plan & send AutoPay link' : 'Create plan'}</PrimaryButton>
+        <PrimaryButton type="submit" disabled={!valid || saving}>{saving ? 'Creating…' : autopay ? 'Create plan & send AutoPay link' : 'Create plan'}</PrimaryButton>
       </form>
     </Sheet>
   );
@@ -520,6 +545,7 @@ function CollectSheet({ customerId, dueId }: { customerId?: string; dueId?: stri
   const [date, setDate] = useState(() => toISODate(new Date()));
   const [ref, setRef] = useState('');
   const [by, setBy] = useState('');
+  const { saving, run } = useSaving();
   const [note, setNote] = useState('');
 
   const pickCustomer = (id: string) => {
@@ -539,11 +565,13 @@ function CollectSheet({ customerId, dueId }: { customerId?: string; dueId?: stri
   const needsRef = mode !== 'Cash';
   const valid = !!cust && amt > 0 && !!date;
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    collect({ customerId: cust, dueId: due || undefined, amount: amt, date, mode, ref: ref.trim() || undefined, by: by.trim() || undefined, note: note.trim() || undefined });
-    closeSheet();
+    await run(async () => {
+      const ok = await collect({ customerId: cust, dueId: due || undefined, amount: amt, date, mode, ref: ref.trim() || undefined, by: by.trim() || undefined, note: note.trim() || undefined });
+      if (ok) closeSheet(); // on an error the form stays open with what was typed
+    });
   };
 
   const totalOpen = dues.reduce((s, d) => s + outstandingOf(d), 0);
@@ -635,7 +663,7 @@ function CollectSheet({ customerId, dueId }: { customerId?: string; dueId?: stri
           </Field>
         </div>
 
-        <PrimaryButton type="submit" disabled={!valid}>{amt > 0 ? `Save ${formatCurrency(amt)}` : 'Save payment'}</PrimaryButton>
+        <PrimaryButton type="submit" disabled={!valid || saving}>{saving ? 'Saving…' : amt > 0 ? `Save ${formatCurrency(amt)}` : 'Save payment'}</PrimaryButton>
       </form>
     </Sheet>
   );
