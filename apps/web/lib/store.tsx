@@ -259,7 +259,7 @@ interface StoreValue extends Data {
   createMandateLink: (p: {
     customerId: string; name: string; amount: number; frequency: Frequency; count: number | null; startDate: string;
     method: PaymentRail; notes?: string; penalty?: boolean;
-  }) => Promise<{ id: string; approvalUrl: string; statusToken?: string } | null>;
+  }) => Promise<{ id: string; approvalUrl: string; statusToken?: string; whatsappSent?: boolean } | null>;
   /** Live: a fresh (or the pending) PayU AutoPay approval link for the plan */
   requestMandate: (planId: string) => Promise<string | null>;
   /** Live: business cancels AutoPay at PayU */
@@ -515,14 +515,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         if (live) {
           const r = await call(
-            () => api<{ id: string; approvalUrl?: string; statusToken?: string }>('/workspace/plans', {
+            () => api<{ id: string; approvalUrl?: string; statusToken?: string; whatsappSent?: boolean }>('/workspace/plans', {
               method: 'POST',
               json: { ...p, autopay: true, locked: cfg.lockedMandate },
             }),
           );
           if (!r) return null;
           const fallbackUrl = typeof window !== 'undefined' ? `${window.location.origin}/s/${r.statusToken || r.id}` : `/s/${r.id}`;
-          return { id: r.id, approvalUrl: r.approvalUrl || fallbackUrl, statusToken: r.statusToken };
+          return { id: r.id, approvalUrl: r.approvalUrl || fallbackUrl, statusToken: r.statusToken, whatsappSent: r.whatsappSent };
         }
         const token = newStatusToken();
         const created: Plan = {

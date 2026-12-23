@@ -274,11 +274,18 @@ export class WorkspaceService {
     await this.payu.buildSchedules(plan.id);
     const link = await this.notify.ensureStatusLink(plan.id);
     let approvalUrl: string | undefined;
+    let whatsappSent = false;
     if (b?.autopay) {
       approvalUrl = (await this.payu.requestMandate(plan.id, id, !!b?.locked)).url;
-      await this.notify.notifyPlan('MANDATE_REQUESTED', plan.id).catch(() => undefined);
+      whatsappSent = await this.sendMandateLink(plan.id);
     }
-    return { id: plan.id, approvalUrl, statusToken: link?.token };
+    return { id: plan.id, approvalUrl, whatsappSent, statusToken: link?.token };
+  }
+
+  /** Sends the approval link to the customer on WhatsApp. True only when WhatsApp accepted it. */
+  private async sendMandateLink(planId: string) {
+    const n = await this.notify.notifyPlan('MANDATE_REQUESTED', planId).catch(() => null);
+    return n?.status === 'SENT';
   }
 
   private async plan(businessId: string | undefined, planId: string) {
@@ -294,7 +301,9 @@ export class WorkspaceService {
 
   async requestMandate(businessId: string | undefined, planId: string, locked: boolean) {
     const p = await this.plan(businessId, planId);
-    return this.payu.requestMandate(p.id, p.businessId, locked);
+    const { created, ...m } = await this.payu.requestMandate(p.id, p.businessId, locked);
+    // Only a new mandate is messaged: opening the same link again must not cost another message.
+    return { ...m, whatsappSent: created ? await this.sendMandateLink(p.id) : false };
   }
 
   async cancelMandate(businessId: string | undefined, planId: string) {

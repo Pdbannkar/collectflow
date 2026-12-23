@@ -47,6 +47,11 @@ export class NotificationsService {
     return `${this.appUrl}/s/${token}`;
   }
 
+  /** Short link to the AutoPay approval page; the website forwards /m/:token to PayuController.mandate. */
+  mandateUrl(token: string) {
+    return `${this.appUrl}/m/${token}`;
+  }
+
   /** The plan's current status link, creating one if needed. 128-bit random token, URL safe. */
   async ensureStatusLink(planId: string) {
     const existing = await this.prisma.statusLink.findFirst({ where: { planId, revokedAt: null }, orderBy: { createdAt: 'desc' } });
@@ -101,7 +106,19 @@ export class NotificationsService {
       if (already) return already;
     }
 
-    const link = await this.ensureStatusLink(plan.id);
+    // The button opens the status page, except on an AutoPay request, where it opens the approval page.
+    let button: { suffix: string; url: string };
+    if (event === 'MANDATE_REQUESTED') {
+      const m = await this.prisma.mandate.findFirst({
+        where: { planId: plan.id, method: 'UPI_AUTOPAY', status: { in: ['PENDING', 'AUTHORISATION_REQUESTED'] }, authToken: { not: null } },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!m?.authToken) return null;
+      button = { suffix: m.authToken, url: this.mandateUrl(m.authToken) };
+    } else {
+      const link = await this.ensureStatusLink(plan.id);
+      button = { suffix: link.token, url: this.linkUrl(link.token) };
+    }
     const ctx: MessageContext = {
       customerName: plan.customer.fullName.split(' ')[0] || plan.customer.fullName,
       businessName: plan.business.name,
@@ -118,7 +135,7 @@ export class NotificationsService {
         event,
         channel: 'WHATSAPP',
         recipient: plan.customer.phone,
-        body: `${renderBody(t, params)}\n\n${this.linkUrl(link.token)}`,
+        body: `${renderBody(t, params)}\n\n${button.url}`,
         templateName: t.name,
         provider: this.whatsapp?.name ?? 'none',
         triggeredBy,
@@ -135,7 +152,7 @@ export class NotificationsService {
         template: t.name,
         language: this.cfg.get<string>('WHATSAPP_TEMPLATE_LANG') || 'en',
         bodyParams: params,
-        buttonUrlSuffix: link.token,
+        buttonUrlSuffix: button.suffix,
       });
       return this.prisma.notification.update({ where: { id: log.id }, data: { status: 'SENT', sentAt: new Date(), providerMessageId: messageId } });
     } catch (e: any) {
@@ -167,7 +184,7 @@ export class NotificationsService {
     });
   }
 
-  /** Messages about the plan as a whole: mandate active / paused / cancelled, or "here is your status link". */
+  /** Messages about the plan as a whole: mandate requested / active / paused / cancelled, or "here is your status link". */
   async notifyPlan(event: NotificationEvent, planId: string, triggeredBy = 'auto') {
     const plan = await this.prisma.paymentPlan.findUnique({ where: { id: planId }, include: planInclude });
     if (!plan) throw new NotFoundException('Plan not found');

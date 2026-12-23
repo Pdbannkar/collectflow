@@ -1,6 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  async redirects() {
+    // Short AutoPay approval link: the button address in the cf_mandate_request WhatsApp template.
+    return [{ source: '/m/:token', destination: '/api/payu/mandate/:token', permanent: false }];
+  },
   async rewrites() {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://collectflow-api-xgur.onrender.com';
     return [

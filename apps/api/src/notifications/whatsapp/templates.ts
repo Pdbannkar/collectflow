@@ -5,9 +5,9 @@
  * this name, language, body text and button. docs/WHATSAPP_TEMPLATES.md has the copy-paste version
  * with sample values for the approval form. If you change a body here, re-submit it there too.
  *
- * Every template has one URL button "Check Payment Status" whose URL is
- *   {APP_URL}/s/{{1}}
- * and the dynamic part {{1}} is the plan's status-link token.
+ * Every template has one URL button. It is "Check Payment Status", {APP_URL}/s/{{1}}, where {{1}} is
+ * the plan's status-link token, except for cf_mandate_request: "Approve AutoPay",
+ * {APP_URL}/m/{{1}}, where {{1}} is the mandate's approval token.
  */
 import type { NotificationEvent } from '@prisma/client';
 
@@ -43,6 +43,16 @@ export const FOOTER_TEXT = 'CollectFlow by Unicorn Techlabs';
 const v = (s: string | undefined, fallback = '-') => (s && s.trim() ? s.trim() : fallback);
 
 export const TEMPLATES: WhatsAppTemplate[] = [
+  {
+    name: 'cf_mandate_request',
+    event: 'MANDATE_REQUESTED',
+    category: 'UTILITY',
+    body:
+      'Hello {{1}},\n\n{{2}} has asked you to set up UPI AutoPay for your plan.\n\nPlan: {{3}}\nAmount: Rs. {{4}}, {{5}}\nFirst debit: {{6}}\n\n' +
+      'Tap the button below to check the details and approve it in your UPI app. If you do not recognise this request, please ignore this message.',
+    params: (c) => [v(c.customerName, 'Customer'), v(c.businessName), v(c.planName), c.amount, v(c.frequency), v(c.firstDebit)],
+    example: ['Ravi Kumar', 'Shree Finance', 'Monthly EMI', '2,000', 'every month', '14 Oct 2026'],
+  },
   {
     name: 'cf_pre_debit_notice',
     event: 'PRE_DEBIT_NOTICE',

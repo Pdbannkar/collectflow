@@ -211,7 +211,7 @@ export interface Settings {
 /** Customer messages; names match the API's NotificationEvent and the WhatsApp templates. */
 export type NotifyEvent =
   | 'PRE_DEBIT_NOTICE' | 'PAYMENT_SUCCESS' | 'PAYMENT_FAILED' | 'RETRY_SCHEDULED' | 'PAYMENT_OVERDUE'
-  | 'MANDATE_ACTIVE' | 'MANDATE_PAUSED' | 'MANDATE_CANCELLED' | 'STATUS_LINK';
+  | 'MANDATE_REQUESTED' | 'MANDATE_ACTIVE' | 'MANDATE_PAUSED' | 'MANDATE_CANCELLED' | 'STATUS_LINK';
 
 /** A message the business sent by hand (e.g. "Send status on WhatsApp"). Automatic ones are derived. */
 export interface SentMessage {

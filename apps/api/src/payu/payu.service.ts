@@ -113,7 +113,7 @@ export class PayuService {
         },
       }));
     await this.prisma.paymentPlan.update({ where: { id: planId }, data: { requiresMandate: true, paymentMethod: method } });
-    return { mandateId: mandate.id, url: this.approvalUrl(mandate.authToken!) };
+    return { mandateId: mandate.id, url: this.approvalUrl(mandate.authToken!), created: !open };
   }
 
   /** The page behind the customer's approval link: posts a signed form to PayU's hosted checkout. */

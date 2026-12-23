@@ -263,7 +263,7 @@ export function CreateMandateWizard({
   const [busy, setBusy] = useState(false);
 
   // Step 3 created result
-  const [createdResult, setCreatedResult] = useState<{ url: string; qrDataUrl: string } | null>(null);
+  const [createdResult, setCreatedResult] = useState<{ url: string; qrDataUrl: string; whatsappSent?: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
 
   const cleanPhone = phone.replace(/\D/g, '').slice(0, 10);
@@ -352,7 +352,7 @@ export function CreateMandateWizard({
       if (!res) return;
       const QRCode = await import('qrcode');
       const qrDataUrl = await QRCode.toDataURL(res.approvalUrl, { margin: 2, width: 280, errorCorrectionLevel: 'H' });
-      setCreatedResult({ url: res.approvalUrl, qrDataUrl });
+      setCreatedResult({ url: res.approvalUrl, qrDataUrl, whatsappSent: res.whatsappSent });
       setStep(3);
     } finally {
       setBusy(false);
@@ -752,7 +752,9 @@ export function CreateMandateWizard({
                 <CheckCircle2 className="w-6 h-6 flex-shrink-0" />
                 <div>
                   <h3 className="text-base font-extrabold">Link Created Successfully!</h3>
-                  <p className="text-xs font-medium opacity-90">Share this QR or mandate link with your customer.</p>
+                  <p className="text-xs font-medium opacity-90">{createdResult.whatsappSent
+                      ? `We've sent the approval link to +91 ${cleanPhone} on WhatsApp. They can also scan this QR.`
+                      : 'Share this QR or mandate link with your customer.'}</p>
                 </div>
               </div>
 
