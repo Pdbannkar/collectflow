@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ShieldAlert, Building2, Users, CreditCard, Settings,
-  LogOut, CheckCircle2, AlertTriangle, BarChart3, ArrowLeft
+  LogOut, MessageCircle, CheckCircle2, AlertTriangle, BarChart3, ArrowLeft
 } from 'lucide-react';
 import { AuthGate } from '@/components/auth-gate';
 import { logout } from '@/lib/auth';
@@ -67,6 +67,17 @@ function AdminShell({ children }: { children: React.ReactNode }) {
             >
               <AlertTriangle className="w-4 h-4" />
               Customer complaints
+            </Link>
+            <Link
+              href="/admin/enquiries"
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all ${
+                pathname === '/admin/enquiries'
+                  ? 'bg-amber-500 text-slate-950 font-bold'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <MessageCircle className="w-4 h-4" />
+              Website enquiries
             </Link>
             <Link
               href="/dashboard"

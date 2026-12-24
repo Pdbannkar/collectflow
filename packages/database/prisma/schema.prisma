@@ -906,6 +906,44 @@ model StatusReport {
   @@map("status_reports")
 }
 
+/// A person who messaged our WhatsApp number, usually from the website. One row per phone number.
+model Enquiry {
+  id            String   @id @default(cuid())
+  /// Full international number, digits only
+  phone         String   @unique
+  profileName   String?
+  name          String?
+  interest      String?
+  summary       String?  @db.Text
+  /// NEW, CONTACTED or CLOSED
+  status        String   @default("NEW")
+  needsHuman    Boolean  @default(false)
+  /// The person wrote STOP
+  botStopped    Boolean  @default(false)
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  messages EnquiryMessage[]
+
+  @@index([status, lastMessageAt])
+  @@map("enquiries")
+}
+
+model EnquiryMessage {
+  id           String   @id @default(cuid())
+  enquiryId    String
+  waMessageId  String?  @unique
+  fromCustomer Boolean
+  text         String   @db.Text
+  createdAt    DateTime @default(now())
+
+  enquiry Enquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+
+  @@index([enquiryId, createdAt])
+  @@index([createdAt])
+  @@map("enquiry_messages")
+}
+
 // ═══════════════════════════════════════════════
 // SUBSCRIPTIONS & PLATFORM BILLING
 // ═══════════════════════════════════════════════

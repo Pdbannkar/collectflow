@@ -11,6 +11,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { TenantGuard } from '../common/guards/tenant.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { NotificationsService } from './notifications.service';
+import { EnquiriesService } from '../enquiries/enquiries.service';
 import { linkWhatsAppAccount } from './whatsapp/whatsapp.provider';
 
 const isAdmin = (u: any) => u?.role === 'SUPER_ADMIN' || u?.role === 'ADMIN';
@@ -57,13 +58,13 @@ export class NotificationsController {
   }
 }
 
-/** WhatsApp Cloud API webhook (delivery and read receipts) and the daily-notice trigger. No user login. */
+/** WhatsApp Cloud API webhook (delivery and read receipts, incoming enquiries) and the daily-notice trigger. No user login. */
 @ApiTags('notifications')
 @SkipThrottle()
 @Controller('notifications')
 export class NotificationsHooksController implements OnApplicationBootstrap {
   private readonly logger = new Logger('WhatsAppWebhook');
-  constructor(private readonly svc: NotificationsService, private cfg: ConfigService) {}
+  constructor(private readonly svc: NotificationsService, private cfg: ConfigService, private enquiries: EnquiriesService) {}
 
   onApplicationBootstrap() {
     void linkWhatsAppAccount(this.cfg); // in the background: never delays or stops the server
@@ -102,6 +103,8 @@ export class NotificationsHooksController implements OnApplicationBootstrap {
 
     for (const entry of body?.entry ?? []) {
       for (const change of entry?.changes ?? []) {
+        // Saved before we answer Meta (so a failure is retried); the reply itself is written in the background.
+        if (change?.field === 'messages') await this.enquiries.receive(change.value);
         for (const st of change?.value?.statuses ?? []) {
           const at = st.timestamp ? new Date(Number(st.timestamp) * 1000) : new Date();
           const err = st.errors?.[0] ? `${st.errors[0].code} ${st.errors[0].title ?? ''} ${st.errors[0].error_data?.details ?? ''}` : undefined;

@@ -20,6 +20,7 @@ import { PublicStatusModule } from './public-status/public-status.module';
 import { PayuModule } from './payu/payu.module';
 import { WorkspaceModule } from './workspace/workspace.module';
 import { KycModule } from './kyc/kyc.module';
+import { EnquiriesModule } from './enquiries/enquiries.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { KycModule } from './kyc/kyc.module';
     PayuModule,
     WorkspaceModule,
     KycModule,
+    EnquiriesModule,
   ],
   // Applies the rate limits (and the stricter @Throttle limits on OTP routes) to every request.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
