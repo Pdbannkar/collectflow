@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 import axios from 'axios';
@@ -22,7 +22,7 @@ interface BotAnswer { reply: string; name: string; interest: string; summary: st
  * Optional: ENQUIRY_BOT_MODEL (a gemini-... or claude-... model), ENQUIRY_BOT_DAILY_LIMIT (AI replies to everyone in 24 hours, default 300).
  */
 @Injectable()
-export class EnquiriesService {
+export class EnquiriesService implements OnModuleInit {
   private readonly logger = new Logger('EnquiryBot');
   private client: Anthropic | null = null;
   /** One conversation at a time, so replies never overtake each other. */
@@ -34,15 +34,33 @@ export class EnquiriesService {
     return this.cfg.get<string>(key)?.trim() || '';
   }
 
+  /** Says in the log how the bot is set up. Only whether a key exists, never the key. */
+  onModuleInit() {
+    const has = (key: string) => (this.env(key) ? 'yes' : 'NO');
+    this.logger.log(
+      `Enquiry bot is ${this.enabled ? 'ON' : 'OFF'}; model ${this.env('ENQUIRY_BOT_MODEL') || 'default'}; ` +
+        `Gemini key ${has('GEMINI_API_KEY')}; Claude key ${has('ANTHROPIC_API_KEY')}; ` +
+        `WhatsApp token ${has('WHATSAPP_TOKEN')}; number ID ${has('WHATSAPP_PHONE_NUMBER_ID')}`,
+    );
+  }
+
   get enabled() {
     return this.env('ENQUIRY_BOT').toLowerCase() === 'on';
   }
 
   /** `value` of one "messages" webhook change. Saves new messages, then replies in the background. */
   async receive(value: any): Promise<void> {
-    if (!this.enabled || !value?.messages?.length) return;
+    if (!value?.messages?.length) return;
+    if (!this.enabled) {
+      this.logger.warn('A message arrived but the bot is off (ENQUIRY_BOT is not "on")');
+      return;
+    }
     // The same Meta app can carry other numbers. Only answer on our own.
-    if (String(value.metadata?.phone_number_id) !== this.env('WHATSAPP_PHONE_NUMBER_ID')) return;
+    if (String(value.metadata?.phone_number_id) !== this.env('WHATSAPP_PHONE_NUMBER_ID')) {
+      this.logger.log('A message for another WhatsApp number was ignored');
+      return;
+    }
+    this.logger.log(`Received ${value.messages.length} message(s)`);
 
     for (const m of value.messages) {
       if (['reaction', 'system', 'unsupported'].includes(m?.type)) continue;
