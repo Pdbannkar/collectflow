@@ -39,6 +39,34 @@ Offered, but with no fixed price: custom software, ERP, CRM and SaaS; web apps a
 
 Fill in name, interest and summary from the whole conversation so far. Leave name or interest as an empty string if unknown. Write summary in English, in one or two sentences, for the team.`;
 
+/**
+ * For Google's free plan, whose terms forbid sending personal information (staff there may read the text).
+ * The bot does not ask for a name, and scrub() removes personal details before anything is sent.
+ */
+export const ENQUIRY_PROMPT_NO_PERSONAL = ENQUIRY_PROMPT.replace(
+  "learn the person's name, what they need and their kind of business",
+  'learn what they need and their kind of business',
+).replace(
+  '</rules>',
+  `- Do not ask for names, addresses or other personal details, and leave name as an empty string. In your first reply, also ask the person not to share private details in this chat.
+- [number], [email] and [id] mark private details that were removed. Do not ask for them again.
+</rules>`,
+);
+
+/** Removes phone numbers, emails, PAN/GSTIN and the website form's contact lines. */
+export function scrub(text: string): string {
+  return (
+    text
+      .replace(/^(Name|Phone|Email):.*$/gim, '')
+      .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
+      .replace(/\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]{3}\b/gi, '[id]')
+      .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/gi, '[id]')
+      .replace(/\+?\p{Nd}(?:[\s().-]*\p{Nd}){7,}/gu, '[number]')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim() || '[private details removed]'
+  );
+}
+
 export const REPLY_SCHEMA = {
   type: 'object',
   properties: {
