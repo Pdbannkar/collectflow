@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 import axios from 'axios';
 import { PrismaService } from '../common/prisma/prisma.service';
-import { ENQUIRY_PROMPT, ENQUIRY_PROMPT_NO_PERSONAL, FALLBACK_REPLY, REPLY_SCHEMA, scrub, START_REPLY, STOP_REPLY, TEXT_ONLY_REPLY } from './knowledge';
+import {
+  asksForServices, ENQUIRY_PROMPT, ENQUIRY_PROMPT_NO_PERSONAL, FALLBACK_REPLY, paymentReply, REPLY_SCHEMA, scrub, START_REPLY, STOP_REPLY, TEXT_ONLY_REPLY,
+} from './knowledge';
 
 export const ENQUIRY_STATUSES = ['NEW', 'CONTACTED', 'CLOSED'];
 
@@ -12,6 +14,10 @@ const DAY = 24 * 60 * 60 * 1000;
 const PER_PERSON = 30;
 /** Meta retries webhooks for days. Older messages are saved for the team but not answered by the bot. */
 const TOO_OLD = 60 * 60 * 1000;
+/** Someone who got a payment message this recently is probably writing about it. */
+const PAYMENT_WINDOW = 30 * DAY;
+/** The fixed payment reply is not repeated within this time. */
+const PAYMENT_REPLY_AGAIN = 12 * 60 * 60 * 1000;
 
 interface BotAnswer { reply: string; name: string; interest: string; summary: string; needs_human: boolean }
 
@@ -129,10 +135,23 @@ export class EnquiriesService implements OnModuleInit {
       this.prisma.enquiryMessage.count({ where: { fromCustomer: false, createdAt: { gt: since } } }),
     ]);
     if (mine >= PER_PERSON) return this.flag(enquiryId);
+
+    const payment = await this.lastPaymentMessage(phone);
+    let servicesFrom: Date | undefined;
+    if (payment) {
+      const after = await this.prisma.enquiryMessage.findMany({
+        where: { enquiryId, fromCustomer: true, createdAt: { gt: payment.createdAt } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+      servicesFrom = after.find((r) => asksForServices(r.text))?.createdAt;
+      if (!servicesFrom) return this.answerPayment(enquiry, phone, payment.business?.name || 'the business named in it', recent);
+    }
     if (notText) return this.send(enquiryId, phone, TEXT_ONLY_REPLY);
 
     const limit = Number(this.env('ENQUIRY_BOT_DAILY_LIMIT')) || 300;
-    const history = recent.reverse();
+    // What they wrote about a payment stays out of the services chat, so the AI never sees it.
+    const history = recent.filter((r) => !servicesFrom || r.createdAt >= servicesFrom).reverse();
     const answer = all < limit ? await this.ask(history.slice(history.findIndex((r) => r.fromCustomer))) : null;
     if (!answer) {
       await this.flag(enquiryId);
@@ -150,6 +169,41 @@ export class EnquiriesService implements OnModuleInit {
       },
     });
     await this.send(enquiryId, phone, answer.reply);
+  }
+
+  /** The latest payment message this person got from us on WhatsApp, if it is recent. */
+  private lastPaymentMessage(phone: string) {
+    return this.prisma.notification.findFirst({
+      where: {
+        channel: 'WHATSAPP',
+        recipient: { endsWith: phone.slice(-10) },
+        status: { in: ['SENT', 'DELIVERED', 'READ'] },
+        createdAt: { gt: new Date(Date.now() - PAYMENT_WINDOW) },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true, business: { select: { name: true } } },
+    });
+  }
+
+  /** Points a payer to the business. No AI. If they write again soon, the team sees it instead of a repeated reply. */
+  private async answerPayment(
+    enquiry: { id: string; interest: string | null; summary: string | null },
+    phone: string,
+    business: string,
+    recent: { fromCustomer: boolean; text: string; createdAt: Date }[],
+  ) {
+    const reply = paymentReply(business);
+    const last = recent.find((r) => !r.fromCustomer);
+    const again = last?.text === reply && Date.now() - new Date(last.createdAt).getTime() < PAYMENT_REPLY_AGAIN;
+    await this.prisma.enquiry.update({
+      where: { id: enquiry.id },
+      data: {
+        interest: enquiry.interest || 'Payment question',
+        summary: enquiry.summary || `Replied to a payment message from ${business}.`,
+        ...(again ? { needsHuman: true } : {}),
+      },
+    });
+    if (!again) await this.send(enquiry.id, phone, reply);
   }
 
   private flag(id: string) {

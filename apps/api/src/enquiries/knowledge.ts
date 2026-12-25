@@ -93,6 +93,19 @@ export const REPLY_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/**
+ * The same WhatsApp number sends CollectFlow payment messages. Someone who got one is answered with this
+ * fixed text, not by the sales bot, until they ask about our services.
+ */
+export const paymentReply = (business: string) =>
+  `This number only sends payment messages for businesses that use CollectFlow. Your latest message was sent for ${business}.\n\n` +
+  'For any question about your payment, please contact that business directly. Never share your OTP or UPI PIN with anyone.\n\n' +
+  'पेमेंटबद्दल प्रश्न असल्यास कृपया त्या व्यवसायाशी थेट संपर्क करा. / पेमेंट से जुड़े सवाल के लिए कृपया सीधे उस व्यवसाय से संपर्क करें।\n\n' +
+  'To ask about Unicorn TechLabs services, send SERVICES.';
+
+/** True when a message is meant for our own services: the word SERVICES, or a text the website's WhatsApp links fill in. */
+export const asksForServices = (text: string) => /^\s*(services?[\s.!]*$|website enquiry:|hello unicorn techlabs)/i.test(text);
+
 export const FALLBACK_REPLY =
   'Thank you for your message. Our team will reply within one business day (Mon to Sat, 10 AM to 7 PM).\n\nधन्यवाद. आमची टीम लवकरच आपल्याशी संपर्क करेल. / धन्यवाद। हमारी टीम जल्द ही आपसे संपर्क करेगी।';
 export const TEXT_ONLY_REPLY =
