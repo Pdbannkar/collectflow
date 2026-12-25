@@ -136,7 +136,8 @@ export class EnquiriesService implements OnModuleInit {
     ]);
     if (mine >= PER_PERSON) return this.flag(enquiryId);
 
-    const payment = await this.lastPaymentMessage(phone);
+    const payments = await this.paymentMessages(phone);
+    const payment = payments.find((p) => Date.now() - p.createdAt.getTime() < PAYMENT_WINDOW);
     let servicesFrom: Date | undefined;
     if (payment) {
       const after = await this.prisma.enquiryMessage.findMany({
@@ -150,8 +151,14 @@ export class EnquiriesService implements OnModuleInit {
     if (notText) return this.send(enquiryId, phone, TEXT_ONLY_REPLY);
 
     const limit = Number(this.env('ENQUIRY_BOT_DAILY_LIMIT')) || 300;
-    // What they wrote about a payment stays out of the services chat, so the AI never sees it.
-    const history = recent.filter((r) => !servicesFrom || r.createdAt >= servicesFrom).reverse();
+    // What they wrote about a payment stays out of the services chat, so the AI never sees it. Earlier enquiries stay in.
+    const switches = recent.filter((r) => r.fromCustomer && asksForServices(r.text));
+    const aboutPayment = (r: { createdAt: Date }) => {
+      if (servicesFrom && r.createdAt >= servicesFrom) return false;
+      const before = payments.find((p) => p.createdAt < r.createdAt);
+      return !!before && !switches.some((s) => s.createdAt > before.createdAt && s.createdAt <= r.createdAt);
+    };
+    const history = recent.filter((r) => !aboutPayment(r)).reverse();
     const answer = all < limit ? await this.ask(history.slice(history.findIndex((r) => r.fromCustomer))) : null;
     if (!answer) {
       await this.flag(enquiryId);
@@ -171,16 +178,16 @@ export class EnquiriesService implements OnModuleInit {
     await this.send(enquiryId, phone, answer.reply);
   }
 
-  /** The latest payment message this person got from us on WhatsApp, if it is recent. */
-  private lastPaymentMessage(phone: string) {
-    return this.prisma.notification.findFirst({
+  /** The latest payment messages this person got from us on WhatsApp, newest first. */
+  private paymentMessages(phone: string) {
+    return this.prisma.notification.findMany({
       where: {
         channel: 'WHATSAPP',
         recipient: { endsWith: phone.slice(-10) },
         status: { in: ['SENT', 'DELIVERED', 'READ'] },
-        createdAt: { gt: new Date(Date.now() - PAYMENT_WINDOW) },
       },
       orderBy: { createdAt: 'desc' },
+      take: 50,
       select: { createdAt: true, business: { select: { name: true } } },
     });
   }
