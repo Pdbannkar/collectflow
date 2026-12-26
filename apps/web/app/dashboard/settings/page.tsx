@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  BadgeCheck, Bell, Building2, Calendar, ChevronRight, Download, FileText, Gift, HelpCircle,
+  BadgeCheck, Bell, Building2, Calendar, ChevronRight, Download, FileText, Gift, Globe, HelpCircle,
   Info, Landmark, Lock, LogOut, MessageCircle, Plus, RotateCw, Shield, ShieldCheck, Trash2,
   Upload, Users, Wallet, X,
 } from 'lucide-react';
@@ -13,6 +13,7 @@ import { EVENT_LABEL, EVENT_HELP } from '@/lib/status-view';
 import { Card, Field, inputCls } from '@/components/ui';
 import { cn, formatCurrency } from '@/lib/utils';
 import { BusinessKyc, useKyc } from '@/components/business-kyc';
+import { BusinessPageEditor } from '@/components/business-page-editor';
 import { useSession } from '@/components/auth-gate';
 import { logout } from '@/lib/auth';
 import { COMPANY } from '@/lib/company';
@@ -22,7 +23,7 @@ const AUTO_EVENTS: NotifyEvent[] = [
   'PRE_DEBIT_NOTICE', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'RETRY_SCHEDULED', 'PAYMENT_OVERDUE', 'MANDATE_REQUESTED', 'MANDATE_ACTIVE', 'MANDATE_PAUSED', 'MANDATE_CANCELLED',
 ];
 
-type SettingsView = 'MENU' | 'KYC' | 'BANK' | 'WALLET' | 'STAFF' | 'CALENDAR' | 'PREFERENCES';
+type SettingsView = 'MENU' | 'KYC' | 'PAGE' | 'BANK' | 'WALLET' | 'STAFF' | 'CALENDAR' | 'PREFERENCES';
 
 export default function AccountAndSettingsPage() {
   const router = useRouter();
@@ -178,6 +179,7 @@ export default function AccountAndSettingsPage() {
           {([
             ['MENU', 'All Sections'],
             ['KYC', 'Business & KYC'],
+            ...(live ? [['PAGE', 'Business Page']] : []),
             ['BANK', 'Bank Account'],
             ['WALLET', 'Wallet'],
             ['STAFF', 'Manage Staff'],
@@ -211,6 +213,14 @@ export default function AccountAndSettingsPage() {
                 subtitle={`${(kycDocuments ?? []).length} documents · ${kycApproved ? 'Approved' : 'Verification'}`}
                 onClick={() => setActiveView('KYC')}
               />
+              {live && (
+                <MenuRow
+                  icon={<Globe className="w-5 h-5 text-[#6C3CE9]" />}
+                  title="Business Page"
+                  subtitle="Your public page with services, fees & contact"
+                  onClick={() => setActiveView('PAGE')}
+                />
+              )}
               <MenuRow
                 icon={<Landmark className="w-5 h-5 text-[#6C3CE9]" />}
                 title="Bank Account"
@@ -333,6 +343,9 @@ export default function AccountAndSettingsPage() {
           )}
         </div>
       )}
+
+      {/* Public business page */}
+      {activeView === 'PAGE' && live && <BusinessPageEditor onSaved={showToast} />}
 
       {/* 2. Bank Account */}
       {activeView === 'BANK' && (

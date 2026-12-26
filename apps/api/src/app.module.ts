@@ -17,6 +17,7 @@ import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { AdminModule } from './admin/admin.module';
 import { SupportModule } from './support/support.module';
 import { PublicStatusModule } from './public-status/public-status.module';
+import { BusinessPageModule } from './business-page/business-page.module';
 import { PayuModule } from './payu/payu.module';
 import { WorkspaceModule } from './workspace/workspace.module';
 import { KycModule } from './kyc/kyc.module';
@@ -41,6 +42,7 @@ import { EnquiriesModule } from './enquiries/enquiries.module';
     AdminModule,
     SupportModule,
     PublicStatusModule,
+    BusinessPageModule,
     PayuModule,
     WorkspaceModule,
     KycModule,
